@@ -1,12 +1,40 @@
 "use strict";
+const SHOTS_BATCH = 24;
+let shotsGridKey = null, shotsGridEl = null, shotsObserver = null;
 async function viewShots(v) {
-  const shots = await call("list_screenshots");
+  const shots = await listScreenshots();
   v.append(h("div", { class: "head" }, h("h1", null, "Screenshots"), h("span", { class: "dim" }, shots.length + " Bilder")));
-  if (!shots.length) { v.append(h("div", { class: "empty block" }, "Noch keine Screenshots. Drücke F2 im Spiel.")); return; }
-  const src = (s) => pUrl(`shot/${encodeURIComponent(s.instance_id)}/${encodeURIComponent(s.file)}`);
-  v.append(h("div", { class: "shots" }, shots.map((s) =>
-    h("button", { class: "shot sunk", title: s.file, onclick: () => openModal(h("div", { class: "dialog wide block" }, h("img", { class: "full", src: src(s), alt: s.file }), h("div", { class: "row" }, h("span", { class: "dim small" }, s.instance_id + " · " + s.file), h("button", { onclick: closeModal }, "Schließen")))) },
-      h("img", { src: src(s), alt: s.file, loading: "lazy", decoding: "async" })))));
+  if (!shots.length) {
+    shotsGridKey = null; shotsGridEl = null; shotsObserver?.disconnect(); shotsObserver = null;
+    v.append(h("div", { class: "empty block" }, "Noch keine Screenshots. Drücke F2 im Spiel."));
+    return;
+  }
+  const key = shots.map((s) => `${s.instance_id}\0${s.instance_name}\0${s.file}\0${s.modified}`).join("\n");
+  // Keep decoded <img> nodes across tab switches so WebKit does not re-decode full PNGs every time.
+  if (key !== shotsGridKey || !shotsGridEl) {
+    shotsObserver?.disconnect();
+    shotsObserver = null;
+    const src = (s) => pUrl(`shot/${encodeURIComponent(s.instance_id)}/${encodeURIComponent(s.file)}?m=${s.modified}`);
+    const grid = h("div", { class: "shots" });
+    let cursor = 0;
+    const tile = (s) => h("button", { class: "shot sunk", title: s.file, onclick: () => openImageModal(src(s), s.file, s.instance_name + " · " + s.file) },
+      h("img", { src: src(s), alt: s.file, loading: "lazy", decoding: "async" }));
+    const more = () => {
+      const end = Math.min(cursor + SHOTS_BATCH, shots.length);
+      for (; cursor < end; cursor++) grid.append(tile(shots[cursor]));
+      if (cursor >= shots.length) { sentinel.remove(); shotsObserver?.disconnect(); shotsObserver = null; }
+      else grid.append(sentinel);
+    };
+    const sentinel = h("div", { class: "shots-more", "aria-hidden": "true" });
+    more();
+    if (cursor < shots.length) {
+      shotsObserver = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) more(); }, { rootMargin: "300px" });
+      shotsObserver.observe(sentinel);
+    }
+    shotsGridKey = key;
+    shotsGridEl = grid;
+  }
+  v.append(shotsGridEl);
 }
 
 async function accountsSection() {

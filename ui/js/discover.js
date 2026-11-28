@@ -95,7 +95,7 @@ async function buildProject(v, d, source, id, hit) {
     h("button", { "aria-pressed": String(tab === k), onclick: () => { state.projectTab = k; render(); } }, label)))), body);
   if (tab === "desc") main.append(h("div", { class: "block md" }, d.body ? (d.body_format === "html" ? renderHtml(d.body) : renderMarkdown(d.body)) : h("p", { class: "dim" }, "Keine Beschreibung.")));
   if (tab === "gallery") main.append(h("div", { class: "gallery" }, d.gallery.map((g) =>
-    h("figure", { onclick: () => openModal(h("div", { class: "dialog wide block" }, h("img", { class: "full", src: g.url, alt: g.title }), h("div", { class: "row" }, h("span", { class: "dim" }, g.title), h("button", { onclick: closeModal }, "Schließen")))) },
+    h("figure", { onclick: () => openImageModal(g.full_url || g.url, g.title, g.title, { external: true, fallback: g.url }) },
       mkImg(g.url, g.title), g.title ? h("figcaption", null, g.title) : null))));
   if (tab === "deps") {
     const list = await loadDeps(modFor, x);

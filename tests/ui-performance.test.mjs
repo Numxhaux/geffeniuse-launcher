@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const base=readFileSync(new URL('../ui/js/base.js',import.meta.url),'utf8');
-const cacheSource=base.slice(base.indexOf('let instCache ='),base.indexOf('let versionCache ='));
+const cacheSource=base.slice(base.indexOf('const CACHE_MS ='),base.indexOf('let versionCache ='));
 function cache(){
  const calls=[];let renders=0,now=10000;
  const invoke=()=>new Promise((resolve,reject)=>calls.push({resolve,reject}));
@@ -46,4 +46,17 @@ test('slow reads are fresh when they complete',async()=>{
  const c=cache();const pending=c.run('listInstances()');c.advance();
  c.calls[0].resolve([{id:'a'}]);await pending;await c.run('listInstances()');
  assert.equal(c.calls.length,1);
+});
+
+test('screenshots tab reuses cached list across navigation and refreshes on mutation',async()=>{
+ const c=cache();c.context.state.route='shots';
+ const a=c.run('listScreenshots()'),b=c.run('listScreenshots()');
+ assert.equal(c.calls.length,1);c.calls[0].resolve([{instance_id:'a',instance_name:'Pack',file:'1.png',modified:1}]);
+ assert.deepEqual(await a,await b);
+ for(let n=0;n<10;n++)await c.run('listScreenshots()');
+ assert.equal(c.calls.length,1);
+ c.advance();await c.run('listScreenshots()');assert.equal(c.calls.length,2);
+ c.calls[1].resolve([{instance_id:'a',instance_name:'Renamed',file:'1.png',modified:1}]);
+ await new Promise(r=>setImmediate(r));assert.equal(c.renders,1);
+ c.run('refresh()');const p=c.run('listScreenshots()');assert.equal(c.calls.length,3);c.calls[2].resolve([]);await p;
 });

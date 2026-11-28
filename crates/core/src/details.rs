@@ -12,6 +12,8 @@ pub struct Link {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct GalleryItem {
     pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_url: Option<String>,
     pub title: String,
 }
 
@@ -95,7 +97,11 @@ pub fn from_modrinth(p: &Value) -> ProjectDetails {
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|g| Some(GalleryItem { url: g["url"].as_str().filter(|u| image_host_ok(u))?.into(), title: g["title"].as_str().unwrap_or_default().into() }))
+            .filter_map(|g| {
+                let url = g["url"].as_str().filter(|u| image_host_ok(u))?;
+                let full_url = g["raw_url"].as_str().filter(|u| image_host_ok(u)).map(String::from);
+                Some(GalleryItem { url: url.into(), full_url, title: g["title"].as_str().unwrap_or_default().into() })
+            })
             .collect(),
         links,
         license: p["license"]["name"].as_str().map(String::from),
@@ -149,7 +155,12 @@ pub fn from_curseforge(m: &Value, description_html: &str) -> ProjectDetails {
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|g| Some(GalleryItem { url: g["url"].as_str().filter(|u| image_host_ok(u))?.into(), title: g["title"].as_str().unwrap_or_default().into() }))
+            .filter_map(|g| {
+                let full = g["url"].as_str().filter(|u| image_host_ok(u));
+                let thumb = g["thumbnailUrl"].as_str().filter(|u| image_host_ok(u));
+                let url = thumb.or(full)?;
+                Some(GalleryItem { url: url.into(), full_url: full.map(String::from), title: g["title"].as_str().unwrap_or_default().into() })
+            })
             .collect(),
         links,
         license: None,
@@ -190,14 +201,21 @@ mod tests {
             "id": "abc", "slug": "fo", "project_type": "modpack", "title": "Fabulously Optimized", "description": "Short.",
             "body": "# Hi", "icon_url": "https://cdn.modrinth.com/data/abc/icon.png", "downloads": 19600000, "followers": 5019,
             "categories": ["lightweight"], "loaders": ["fabric"], "game_versions": ["1.20.1", "1.21.1", "1.21.10", "1.21.9"],
-            "gallery": [{ "url": "https://cdn.modrinth.com/g.png", "title": "A" }, { "url": "https://evil.example/x.png", "title": "B" }],
+            "gallery": [
+                { "url": "https://cdn.modrinth.com/g_350.webp", "raw_url": "https://cdn.modrinth.com/g.png", "title": "A" },
+                { "url": "https://cdn.modrinth.com/g2_350.webp", "raw_url": "https://evil.example/g2.png", "title": "" },
+                { "url": "https://evil.example/x.png", "title": "B" }
+            ],
             "issues_url": "https://github.com/x/issues", "wiki_url": "javascript:alert(1)", "source_url": null,
             "donation_urls": [{ "platform": "Ko-fi", "url": "https://ko-fi.com/x" }], "license": { "name": "MIT" }
         });
         let d = from_modrinth(&p);
         assert_eq!((d.title.as_str(), d.body_format.as_str(), d.downloads, d.followers), ("Fabulously Optimized", "markdown", 19600000, Some(5019)));
         assert_eq!(d.game_versions, ["1.21.10", "1.21.9", "1.21.1", "1.20.1"]);
-        assert_eq!(d.gallery.len(), 1, "foreign image hosts are dropped");
+        assert_eq!(d.gallery.len(), 2, "foreign image hosts are dropped");
+        assert_eq!(d.gallery[0].url, "https://cdn.modrinth.com/g_350.webp");
+        assert_eq!(d.gallery[0].full_url.as_deref(), Some("https://cdn.modrinth.com/g.png"));
+        assert_eq!(d.gallery[1].full_url, None, "foreign raw_url hosts are dropped");
         assert_eq!(d.links.iter().map(|l| l.label.as_str()).collect::<Vec<_>>(), ["Fehler melden", "Spenden"], "non-https links are dropped");
         assert_eq!(d.page_url.as_deref(), Some("https://modrinth.com/modpack/fo"));
         assert_eq!(d.license.as_deref(), Some("MIT"));
@@ -208,7 +226,7 @@ mod tests {
         let m = json!({
             "id": 42, "name": "Pack", "summary": "S", "downloadCount": 1234.0, "logo": { "thumbnailUrl": "https://media.forgecdn.net/a.png" },
             "links": { "websiteUrl": "https://www.curseforge.com/minecraft/modpacks/pack", "issuesUrl": "http://insecure.example" },
-            "categories": [{ "name": "Tech" }], "screenshots": [{ "url": "https://media.forgecdn.net/s.png", "title": "T" }],
+            "categories": [{ "name": "Tech" }], "screenshots": [{ "thumbnailUrl": "https://media.forgecdn.net/t.png", "url": "https://media.forgecdn.net/s.png", "title": "T" }],
             "latestFilesIndexes": [{ "gameVersion": "1.20.1", "modLoader": 1 }, { "gameVersion": "Forge", "modLoader": 1 }, { "gameVersion": "1.19.2", "modLoader": 4 }]
         });
         let d = from_curseforge(&m, "<p>Hello</p>");
@@ -217,5 +235,7 @@ mod tests {
         assert_eq!(d.loaders, ["forge", "fabric"]);
         assert!(d.links.is_empty());
         assert_eq!(d.gallery.len(), 1);
+        assert_eq!(d.gallery[0].url, "https://media.forgecdn.net/t.png");
+        assert_eq!(d.gallery[0].full_url.as_deref(), Some("https://media.forgecdn.net/s.png"));
     }
 }

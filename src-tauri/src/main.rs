@@ -277,28 +277,37 @@ fn main() {
             Ok(())
         })
         .manage(App { dirs, discord, sessions: Default::default(), http: core::http_client(), settings: Mutex::new(settings), logs: Default::default(), runs: Default::default(), pack_cancel: Default::default() })
-        .register_uri_scheme_protocol("geffeniuse", move |_ctx, req| {
+        .register_asynchronous_uri_scheme_protocol("geffeniuse", move |_ctx, req, responder| {
             // geffeniuse://{shot,icon}/<instance>/<file> (Linux) or http://geffeniuse.localhost/{shot,icon}/... (Windows):
             // validated lookups only, never raw paths.
             let uri_path = req.uri().path().to_string();
-            let route = protocol_route(req.uri().host(), &uri_path);
-            let resp = |code: StatusCode, body: Vec<u8>, ct: &str| {
-                Response::builder().status(code).header("Content-Type", ct).header("X-Content-Type-Options", "nosniff").body(body).unwrap()
-            };
-            let served: Option<(Vec<u8>, &str)> = match route.as_ref().map(|(k, p)| (*k, p.as_slice())) {
-                Some(("shot", [inst, file])) => core::screenshots::path_of(&protocol_dirs, inst, file).ok().and_then(|p| std::fs::read(p).ok()).map(|b| {
-                    let l = file.to_ascii_lowercase();
-                    (b, if l.ends_with(".png") { "image/png" } else if l.ends_with(".webp") { "image/webp" } else { "image/jpeg" })
-                }),
-                Some(("icon", [inst, file])) => core::instance::icon_path(&protocol_dirs, inst, file).ok().and_then(|p| std::fs::read(p).ok()).map(|b| {
-                    (b, if file.ends_with(".png") { "image/png" } else if file.ends_with(".webp") { "image/webp" } else { "image/jpeg" })
-                }),
-                _ => None,
-            };
-            match served {
-                Some((bytes, ct)) => resp(StatusCode::OK, bytes, ct),
-                None => resp(StatusCode::NOT_FOUND, vec![], "text/plain"),
-            }
+            let route = protocol_route(req.uri().host(), &uri_path).map(|(k, p)| (k.to_string(), p.into_iter().map(String::from).collect::<Vec<_>>()));
+            let dirs = protocol_dirs.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let resp = |code: StatusCode, body: Vec<u8>, ct: &str, cache: &str| {
+                    Response::builder()
+                        .status(code)
+                        .header("Content-Type", ct)
+                        .header("Cache-Control", cache)
+                        .header("X-Content-Type-Options", "nosniff")
+                        .body(body)
+                        .unwrap()
+                };
+                let served: Option<(Vec<u8>, &str)> = match route.as_ref().map(|(k, p)| (k.as_str(), p.as_slice())) {
+                    Some(("shot", [inst, file])) => core::screenshots::path_of(&dirs, inst, file).ok().and_then(|p| std::fs::read(p).ok()).map(|b| {
+                        let l = file.to_ascii_lowercase();
+                        (b, if l.ends_with(".png") { "image/png" } else if l.ends_with(".webp") { "image/webp" } else { "image/jpeg" })
+                    }),
+                    Some(("icon", [inst, file])) => core::instance::icon_path(&dirs, inst, file).ok().and_then(|p| std::fs::read(p).ok()).map(|b| {
+                        (b, if file.ends_with(".png") { "image/png" } else if file.ends_with(".webp") { "image/webp" } else { "image/jpeg" })
+                    }),
+                    _ => None,
+                };
+                responder.respond(match served {
+                    Some((bytes, ct)) => resp(StatusCode::OK, bytes, ct, "private, max-age=31536000, immutable"),
+                    None => resp(StatusCode::NOT_FOUND, vec![], "text/plain", "no-store"),
+                });
+            });
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,

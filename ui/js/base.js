@@ -85,6 +85,12 @@ function openModal(...kids) {
   }
   m.onclick = (e) => { if (e.target === m) closeModal(); };
 }
+function openImageModal(src, alt, caption, { external = false, fallback = null } = {}) {
+  const img = h("img", { class: "full", src, alt: alt || "", decoding: "async", ...(external ? { referrerpolicy: "no-referrer" } : {}) });
+  if (fallback && fallback !== src) img.addEventListener("error", () => { img.src = fallback; }, { once: true });
+  const cap = caption ? h("div", { class: "media-cap dim small" }, document.createTextNode(caption)) : null;
+  openModal(h("div", { class: "dialog media block" }, img, cap));
+}
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 // Firefox-style navigation on file drop must never happen inside the app.
 for (const ev of ["dragover", "drop"]) window.addEventListener(ev, (e) => e.preventDefault());
@@ -105,49 +111,38 @@ async function saveSettings(patch) {
   if ("modules" in patch) renderNav();
 }
 
-// Instances are served stale-while-revalidate, so a page never waits for the disk.
-let instCache = null, instRequest = null, instGeneration = 0, instCheckedAt = 0;
-const INSTANCE_CACHE_MS = 2000;
-async function readInstances(background = false) {
-  if (instRequest) return instRequest;
-  const generation = instGeneration;
-  instCheckedAt = Date.now();
-  const request = (background ? invoke : call)("list_instances").then((fresh) => {
-    if (generation === instGeneration) {
-      instCache = fresh;
-      instCheckedAt = Date.now();
-    }
-    return fresh;
-  }).finally(() => {
-    if (instRequest === request) instRequest = null;
-  });
-  instRequest = request;
-  return request;
+// Instances and screenshots are served stale-while-revalidate, so tab switches never wait on disk.
+const CACHE_MS = 2000;
+function cachedList(cmd, routes) {
+  let data = null, inflight = null, gen = 0, checkedAt = 0;
+  const read = (bg = false) => {
+    if (inflight) return inflight;
+    const g = gen;
+    checkedAt = Date.now();
+    const req = (bg ? invoke : call)(cmd).then((fresh) => {
+      if (g === gen) { data = fresh; checkedAt = Date.now(); }
+      return fresh;
+    }).finally(() => { if (inflight === req) inflight = null; });
+    return (inflight = req);
+  };
+  const revalidate = async () => {
+    if (inflight) return;
+    const g = gen, prev = data;
+    try {
+      const fresh = await read(true);
+      if (g === gen && JSON.stringify(fresh) !== JSON.stringify(prev) && routes.includes(state.route)) render();
+    } catch {}
+  };
+  const get = () => {
+    if (data !== null) { if (Date.now() - checkedAt >= CACHE_MS) revalidate(); return Promise.resolve(data); }
+    return read();
+  };
+  get.clear = () => { gen++; data = null; inflight = null; checkedAt = 0; };
+  return get;
 }
-async function listInstances() {
-  if (instCache !== null) {
-    if (Date.now() - instCheckedAt >= INSTANCE_CACHE_MS) revalidateInstances();
-    return instCache;
-  }
-  return readInstances();
-}
-async function revalidateInstances() {
-  if (instRequest) return;
-  const generation = instGeneration, previous = instCache;
-  try {
-    const fresh = await readInstances(true);
-    if (generation === instGeneration && JSON.stringify(fresh) !== JSON.stringify(previous)
-        && ["home", "library", "instance"].includes(state.route)) render();
-  } catch { /* keep the cached list until the next successful read */ }
-}
-// A mutation invalidates pending reads as well as the saved list.
-function refresh() {
-  instGeneration++;
-  instCache = null;
-  instRequest = null;
-  instCheckedAt = 0;
-  return render();
-}
+const listInstances = cachedList("list_instances", ["home", "library", "instance"]);
+const listScreenshots = cachedList("list_screenshots", ["shots"]);
+function refresh() { listInstances.clear(); listScreenshots.clear(); return render(); }
 
 let versionCache = null, accountsCache = null, accountsRevalidating = false;
 async function appVersion() { return versionCache ??= await call("app_version"); }

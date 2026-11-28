@@ -6,28 +6,41 @@ use serde::Serialize;
 #[derive(Serialize, Clone, Debug)]
 pub struct Shot {
     pub instance_id: String,
+    pub instance_name: String,
     pub file: String,
     pub modified: u64,
     pub size: u64,
 }
 
 pub async fn list(dirs: &Dirs) -> Result<Vec<Shot>> {
-    let mut out = Vec::new();
-    for inst in instance::list(dirs).await? {
-        let dir = instance::game_dir(dirs, &inst.id).join("screenshots");
-        let Ok(mut rd) = tokio::fs::read_dir(&dir).await else { continue };
-        while let Some(e) = rd.next_entry().await? {
-            let name = e.file_name().to_string_lossy().to_string();
-            if !is_image(&name) {
-                continue;
+    let instances = instance::list(dirs).await?;
+    let dirs = dirs.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for inst in instances {
+            let dir = instance::game_dir(&dirs, &inst.id).join("screenshots");
+            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !is_image(&name) {
+                    continue;
+                }
+                let Ok(m) = entry.metadata() else { continue };
+                let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+                out.push(Shot {
+                    instance_id: inst.id.clone(),
+                    instance_name: inst.name.clone(),
+                    file: name,
+                    modified,
+                    size: m.len(),
+                });
             }
-            let Ok(m) = e.metadata().await else { continue };
-            let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-            out.push(Shot { instance_id: inst.id.clone(), file: name, modified, size: m.len() });
         }
-    }
-    out.sort_by_key(|x| std::cmp::Reverse(x.modified));
-    Ok(out)
+        out.sort_by_key(|x| std::cmp::Reverse(x.modified));
+        out
+    })
+    .await
+    .map_err(anyhow::Error::from)
 }
 
 pub fn is_image(name: &str) -> bool {
@@ -53,5 +66,23 @@ mod tests {
         assert!(!is_image("../x.png"));
         assert!(!is_image("a/b.png"));
         assert!(!is_image("x.exe"));
+    }
+
+    #[tokio::test]
+    async fn list_returns_renamed_instance_name() {
+        let tmp = std::env::temp_dir().join(format!("gn-shots-{}", uuid::Uuid::new_v4()));
+        let dirs = Dirs::new(&tmp);
+        let inst = instance::create(&dirs, "Original Pack", "1.21.1", instance::Loader::Fabric, None, None).await.unwrap();
+        let shot_dir = instance::game_dir(&dirs, &inst.id).join("screenshots");
+        tokio::fs::create_dir_all(&shot_dir).await.unwrap();
+        tokio::fs::write(shot_dir.join("2026-11-27_10.00.00.png"), b"\x89PNG\r\n\x1a\n").await.unwrap();
+        instance::rename(&dirs, &inst.id, "Neuer Packname").await.unwrap();
+
+        let shots = list(&dirs).await.unwrap();
+        assert_eq!(shots.len(), 1);
+        let json = serde_json::to_value(&shots[0]).unwrap();
+        assert_eq!(json["instance_id"], inst.id);
+        assert_eq!(json["instance_name"], "Neuer Packname");
+        let _ = std::fs::remove_dir_all(tmp);
     }
 }
