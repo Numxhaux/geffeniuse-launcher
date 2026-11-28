@@ -32,7 +32,7 @@ function instanceCard(i) {
     busy ? statusLine(i) : null,
     h("div", { class: "actions" },
       playBtn(i, busy, "", stop),
-      h("button", { class: "dlbtn sm del", disabled: busy, title: "Löschen", "aria-label": "Löschen", onclick: stop(() => confirmDelete(i)) }, icon("trash"))));
+      h("button", { class: "danger sq", disabled: busy, title: "Löschen", "aria-label": "Löschen", onclick: stop(() => confirmDelete(i)) }, icon("trash"))));
   el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === el) openInstance(i); });
   return el;
 }
@@ -57,12 +57,12 @@ function extraBtn(i) {
 listen("extra-started", (e) => { state.extra.set(e.payload, (state.extra.get(e.payload) || 0) + 1); refresh(); });
 listen("extra-exited", (e) => { state.extra.set(e.payload, Math.max(0, (state.extra.get(e.payload) || 1) - 1)); refresh(); });
 function playBtn(i, busy, size = "", wrap = (fn) => fn) {
-  const cls = size === "xl" ? "dlbtn pill" : "dlbtn pill sm";
+  const xl = size === "xl" ? " xl" : "";
   if (busy) {
     const label = state.running.has(i.id) ? "Beenden" : "Abbrechen";
-    return h("button", { class: cls + " stop", title: label, onclick: wrap(() => invoke("stop_instance", { id: i.id }).catch((e) => toast(String(e), true))) }, icon("stop"), label);
+    return h("button", { class: "danger stop btn-ic" + xl, title: label, onclick: wrap(() => invoke("stop_instance", { id: i.id }).catch((e) => toast(String(e), true))) }, icon("stop"), label);
   }
-  return h("button", { class: cls + " play", onclick: wrap(() => play(i)) }, icon("play"), "Spielen");
+  return h("button", { class: "primary btn-ic play" + xl, onclick: wrap(() => play(i)) }, icon("play"), "Spielen");
 }
 async function play(i, join = null) {
   if (!state.player?.signed_in) { loginPrompt(); return; }

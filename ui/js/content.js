@@ -379,12 +379,13 @@ function setInstallState(btn, status) {
   btn.classList.toggle("loading", status === "loading");
   btn.classList.toggle("done", status === "done");
   const label = tr(status === "loading" ? "Lädt …" : status === "done" ? "Installiert" : "Installieren");
+  const glyph = status === "loading" ? h("span", { class: "spin", "aria-hidden": "true" }) : icon(status === "done" ? "check" : "download");
   if (btn.classList.contains("dlbtn")) {
-    const glyph = status === "loading" ? h("span", { class: "spin", "aria-hidden": "true" }) : icon(status === "done" ? "check" : "download");
     btn.title = label;
     btn.setAttribute("aria-label", label);
-    if (btn.classList.contains("pill")) btn.replaceChildren(glyph, document.createTextNode(label));
-    else btn.replaceChildren(glyph);
+    btn.replaceChildren(glyph);
+  } else if (btn.classList.contains("btn-ic")) {
+    btn.replaceChildren(glyph, document.createTextNode(label));
   } else {
     btn.textContent = label;
   }

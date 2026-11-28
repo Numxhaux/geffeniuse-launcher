@@ -70,12 +70,12 @@ async function buildProject(v, d, source, id, hit) {
   const x = { source, id, title: d.title, icon: d.icon || hit?.icon || null };
   const modFor = state.project?.instanceId ? (await listInstances()).find((n) => n.id === state.project.instanceId) : null;
   const standalone = !!state.project?.from;
-  let installBtn = standalone ? null : h("button", { class: "dlbtn pill", onclick: () => installDialog(x) }, icon("download"), "Installieren");
+  let installBtn = standalone ? null : h("button", { class: "primary btn-ic", onclick: () => installDialog(x) }, icon("download"), "Installieren");
   if (modFor) {
     const installed = new Set((await call("list_content", { id: modFor.id })).map((m) => m.project_id).filter(Boolean));
     const done = installed.has(source === "curseforge" ? "cf:" + id : id);
     const kind = state.project?.kind || "mod";
-    installBtn = h("button", { class: "dlbtn pill", onclick: () => installMod(modFor, x, installBtn, installed, kind, state.addWorld || null) });
+    installBtn = h("button", { class: "primary btn-ic", onclick: () => installMod(modFor, x, installBtn, installed, kind, state.addWorld || null) });
     setInstallState(installBtn, done ? "done" : "idle");
   }
   const headerArt = d.gallery[0]?.full_url || d.gallery[0]?.url || hit?.preview || null;
