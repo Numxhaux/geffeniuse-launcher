@@ -27,6 +27,27 @@ pub struct Mod {
     #[serde(default)]
     pub class_id: Option<u32>,
     pub links: Option<Links>,
+    #[serde(default)]
+    pub screenshots: Vec<Screenshot>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Screenshot {
+    #[serde(default)]
+    pub thumbnail_url: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+impl Mod {
+    pub fn preview_url(&self) -> Option<String> {
+        self.screenshots
+            .iter()
+            .flat_map(|s| s.thumbnail_url.iter().chain(s.url.iter()))
+            .find(|u| crate::details::image_host_ok(u))
+            .cloned()
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -243,6 +264,31 @@ mod tests {
         let mut x = f(1, 1);
         x.dependencies = vec![Dependency { mod_id: 5, relation_type: 3 }, Dependency { mod_id: 6, relation_type: 2 }];
         assert_eq!(x.required_deps().collect::<Vec<_>>(), [5]);
+    }
+
+    #[test]
+    fn preview_url_picks_thumbnail_and_filters_hosts() {
+        let mk = |shots: Vec<Screenshot>| Mod {
+            id: 1,
+            name: "M".into(),
+            summary: String::new(),
+            download_count: 0.0,
+            logo: None,
+            class_id: None,
+            links: None,
+            screenshots: shots,
+        };
+        let a = mk(vec![Screenshot {
+            thumbnail_url: Some("https://media.forgecdn.net/t.png".into()),
+            url: Some("https://media.forgecdn.net/f.png".into()),
+        }]);
+        assert_eq!(a.preview_url().as_deref(), Some("https://media.forgecdn.net/t.png"));
+        let b = mk(vec![Screenshot {
+            thumbnail_url: Some("https://evil.example/t.png".into()),
+            url: Some("https://media.forgecdn.net/f.png".into()),
+        }]);
+        assert_eq!(b.preview_url().as_deref(), Some("https://media.forgecdn.net/f.png"));
+        assert_eq!(mk(vec![]).preview_url(), None);
     }
 }
 

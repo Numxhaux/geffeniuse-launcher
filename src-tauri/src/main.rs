@@ -294,6 +294,7 @@ fn main() {
                         .unwrap()
                 };
                 let served: Option<(Vec<u8>, &str)> = match route.as_ref().map(|(k, p)| (k.as_str(), p.as_slice())) {
+                    Some(("thumb", [inst, file])) => core::screenshots::thumbnail(&dirs, inst, file).ok(),
                     Some(("shot", [inst, file])) => core::screenshots::path_of(&dirs, inst, file).ok().and_then(|p| std::fs::read(p).ok()).map(|b| {
                         let l = file.to_ascii_lowercase();
                         (b, if l.ends_with(".png") { "image/png" } else if l.ends_with(".webp") { "image/webp" } else { "image/jpeg" })
@@ -583,6 +584,7 @@ mod tests {
         assert_eq!(protocol_route(Some("icon"), "/inst1/icon-1.png"), Some(("icon", vec!["inst1", "icon-1.png"])));
         assert_eq!(protocol_route(Some("geffeniuse.localhost"), "/icon/inst1/icon-1.png"), Some(("icon", vec!["inst1", "icon-1.png"])));
         assert_eq!(protocol_route(Some("shot"), "/a/b.png"), Some(("shot", vec!["a", "b.png"])));
+        assert_eq!(protocol_route(Some("thumb"), "/a/b.png"), Some(("thumb", vec!["a", "b.png"])));
         assert_eq!(protocol_route(Some("evil.example"), "/icon/a/b"), None);
         assert_eq!(protocol_route(None, "/icon/a/b"), None);
         assert_eq!(protocol_route(Some("geffeniuse.localhost"), ""), Some(("", vec![])), "an empty path routes to a kind that serves nothing");

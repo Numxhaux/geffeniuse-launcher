@@ -175,7 +175,10 @@ pub(crate) async fn search_content(app: State<'_, App>, id: String, kind: String
     let r = core::modrinth::search_content(&app.http, &query, &inst.mc_version, &kind, offset, 20).await.map_err(err)?;
     Ok(r.hits
         .into_iter()
-        .map(|h| PackHit { source: "modrinth", id: h.project_id, title: h.title, description: h.description, icon: h.icon_url, downloads: h.downloads, author: h.author })
+        .map(|h| {
+            let preview = h.preview_url();
+            PackHit { source: "modrinth", id: h.project_id, title: h.title, description: h.description, icon: h.icon_url, downloads: h.downloads, author: h.author, preview }
+        })
         .collect())
 }
 

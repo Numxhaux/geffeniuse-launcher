@@ -17,14 +17,20 @@ pub(crate) async fn search_mods(app: State<'_, App>, id: String, query: String, 
             let r = core::modrinth::search_mods(&app.http, &query, &inst.mc_version, inst.loader, offset, 20).await.map_err(err)?;
             Ok(r.hits
                 .into_iter()
-                .map(|h| PackHit { source: "modrinth", id: h.project_id, title: h.title, description: h.description, icon: h.icon_url, downloads: h.downloads, author: h.author })
+                .map(|h| {
+                    let preview = h.preview_url();
+                    PackHit { source: "modrinth", id: h.project_id, title: h.title, description: h.description, icon: h.icon_url, downloads: h.downloads, author: h.author, preview }
+                })
                 .collect())
         }
         "curseforge" => {
             let cf = cf_client(&*app.settings.lock().await)?;
             let r = cf.search_mods(&app.http, &query, &inst.mc_version, inst.loader, offset, 20).await.map_err(err)?;
             Ok(r.into_iter()
-                .map(|m| PackHit { source: "curseforge", id: m.id.to_string(), title: m.name, description: m.summary, icon: m.logo.map(|l| l.thumbnail_url), downloads: m.download_count as u64, author: String::new() })
+                .map(|m| {
+                    let preview = m.preview_url();
+                    PackHit { source: "curseforge", id: m.id.to_string(), title: m.name, description: m.summary, icon: m.logo.map(|l| l.thumbnail_url), downloads: m.download_count as u64, author: String::new(), preview }
+                })
                 .collect())
         }
         _ => Err("unknown source".into()),

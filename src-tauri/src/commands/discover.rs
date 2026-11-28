@@ -9,6 +9,8 @@ pub(crate) struct PackHit {
     pub(crate) icon: Option<String>,
     pub(crate) downloads: u64,
     pub(crate) author: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) preview: Option<String>,
 }
 
 #[tauri::command]
@@ -19,14 +21,18 @@ pub(crate) async fn search_modpacks(app: State<'_, App>, source: String, query: 
             let r = core::modrinth::search_modpacks(&app.http, &query, offset, 20).await.map_err(err)?;
             Ok(r.hits
                 .into_iter()
-                .map(|h| PackHit {
-                    source: "modrinth",
-                    id: h.project_id,
-                    title: h.title,
-                    description: h.description,
-                    icon: h.icon_url,
-                    downloads: h.downloads,
-                    author: h.author,
+                .map(|h| {
+                    let preview = h.preview_url();
+                    PackHit {
+                        source: "modrinth",
+                        id: h.project_id,
+                        title: h.title,
+                        description: h.description,
+                        icon: h.icon_url,
+                        downloads: h.downloads,
+                        author: h.author,
+                        preview,
+                    }
                 })
                 .collect())
         }
@@ -34,14 +40,18 @@ pub(crate) async fn search_modpacks(app: State<'_, App>, source: String, query: 
             let cf = cf_client(&*app.settings.lock().await)?;
             let r = cf.search_modpacks(&app.http, &query, offset, 20).await.map_err(err)?;
             Ok(r.into_iter()
-                .map(|m| PackHit {
-                    source: "curseforge",
-                    id: m.id.to_string(),
-                    title: m.name,
-                    description: m.summary,
-                    icon: m.logo.map(|l| l.thumbnail_url),
-                    downloads: m.download_count as u64,
-                    author: String::new(),
+                .map(|m| {
+                    let preview = m.preview_url();
+                    PackHit {
+                        source: "curseforge",
+                        id: m.id.to_string(),
+                        title: m.name,
+                        description: m.summary,
+                        icon: m.logo.map(|l| l.thumbnail_url),
+                        downloads: m.download_count as u64,
+                        author: String::new(),
+                        preview,
+                    }
                 })
                 .collect())
         }

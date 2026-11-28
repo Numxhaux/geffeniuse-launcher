@@ -1,6 +1,6 @@
 [package]
 name = "geffeniuse-core"
-version = "0.17.9"
+version = "0.17.10"
 edition = "2021"
 license = "MIT"
 
@@ -17,3 +17,4 @@ hex = "0.4"
 dirs = "5"
 futures-util = "0.3"
 uuid = { version = "1", features = ["v4", "v3"] }
+png = "0.18"

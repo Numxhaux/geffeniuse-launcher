@@ -30,13 +30,15 @@ async function viewDiscover(v) {
 function openProject(x) { state.project = { source: x.source, id: x.id, hit: x }; go("project"); }
 function hitRow(x) {
   const fmt = new Intl.NumberFormat(undefined, { notation: "compact" });
-  const row = h("div", { class: "block hit", tabindex: "0", role: "link", "aria-label": x.title, onclick: () => openProject(x) },
+  const preview = x.preview || null;
+  const row = h("div", { class: "block hit" + (preview ? " preview-bg" : ""), tabindex: "0", role: "link", "aria-label": x.title, onclick: () => openProject(x) },
+    preview ? h("img", { class: "preview-art", src: preview, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" }) : null,
     logo(x.icon),
     h("div", { style: "min-width:0" },
       h("div", { class: "title" }, x.title, x.author ? h("span", { class: "dim small" }, "  von " + x.author) : null),
       h("div", { class: "desc" }, x.description),
       h("div", { class: "small dim" }, fmt.format(x.downloads) + " Downloads")),
-    h("button", { class: "primary", onclick: (e) => { e.stopPropagation(); installDialog(x); } }, "Installieren"));
+    h("button", { class: "dlbtn", title: "Installieren", "aria-label": "Installieren", onclick: (e) => { e.stopPropagation(); installDialog(x); } }, icon("download")));
   row.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === row) openProject(x); });
   return row;
 }
@@ -68,15 +70,18 @@ async function buildProject(v, d, source, id, hit) {
   const x = { source, id, title: d.title, icon: d.icon || hit?.icon || null };
   const modFor = state.project?.instanceId ? (await listInstances()).find((n) => n.id === state.project.instanceId) : null;
   const standalone = !!state.project?.from;
-  let installBtn = standalone ? null : h("button", { class: "primary xl", onclick: () => installDialog(x) }, "Installieren");
+  let installBtn = standalone ? null : h("button", { class: "dlbtn pill", onclick: () => installDialog(x) }, icon("download"), "Installieren");
   if (modFor) {
     const installed = new Set((await call("list_content", { id: modFor.id })).map((m) => m.project_id).filter(Boolean));
     const done = installed.has(source === "curseforge" ? "cf:" + id : id);
     const kind = state.project?.kind || "mod";
-    installBtn = h("button", { class: "primary xl", disabled: done, onclick: () => installMod(modFor, x, installBtn, installed, kind, state.addWorld || null) }, done ? "Installiert" : "Installieren");
+    installBtn = h("button", { class: "dlbtn pill", onclick: () => installMod(modFor, x, installBtn, installed, kind, state.addWorld || null) });
+    setInstallState(installBtn, done ? "done" : "idle");
   }
-  v.append(h("section", { class: "block pagehead" },
-    h("div", { class: "row", style: "gap:18px; flex-wrap:nowrap; min-width:0" },
+  const headerArt = d.gallery[0]?.full_url || d.gallery[0]?.url || hit?.preview || null;
+  v.append(h("section", { class: "block pagehead" + (headerArt ? " preview-bg" : "") },
+    headerArt ? h("img", { class: "preview-art", src: headerArt, alt: "", decoding: "async", referrerpolicy: "no-referrer" }) : null,
+    h("div", { class: "row", style: "gap:18px; flex-wrap:nowrap; flex:1 1 340px; min-width:0" },
       d.icon ? h("img", { class: "logo", src: d.icon, alt: "", width: 96, height: 96, style: "width:96px;height:96px", decoding: "async", referrerpolicy: "no-referrer" }) : h("div", { class: "logo ph", style: "width:96px;height:96px" }, cube("stone")),
       h("div", { class: "meta", style: "min-width:0" },
         h("h1", null, d.title), h("div", { class: "dim" }, d.summary),
@@ -128,13 +133,17 @@ async function buildProject(v, d, source, id, hit) {
       const vs = await invoke(source === "curseforge" ? "curseforge_pack_versions" : "modrinth_pack_versions", { project: id });
       main.append(...vs.slice(0, 60).map((vv) => h("div", { class: "block vrow" },
         h("div", { style: "min-width:0" }, h("div", { class: "title" }, vv.name), h("div", { class: "small dim" }, [vv.game_versions.slice(-1)[0], vv.loaders.join(", ")].filter(Boolean).join(" · "))),
-        h("button", { onclick: () => installDialog(x, vv.id) }, "Installieren"))));
+        h("button", { class: "dlbtn sm", title: "Installieren", "aria-label": "Installieren", onclick: () => installDialog(x, vv.id) }, icon("download")))));
     } catch (e) { main.append(h("div", { class: "empty block" }, String(e))); }
   }
-  const chips = (list, max) => h("div", { class: "chips" }, list.slice(0, max).map((c) => h("span", { class: "chip" }, c)), list.length > max ? h("span", { class: "chip dim" }, "+" + (list.length - max)) : null);
+  const chips = (list, max, render = (c) => h("span", { class: "chip" }, c)) => h("div", { class: "chips" }, list.slice(0, max).map(render), list.length > max ? h("span", { class: "chip dim" }, "+" + (list.length - max)) : null);
+  const loaderChip = (l) => {
+    const k = l.toLowerCase();
+    return k in LOADER_INFO ? h("span", { class: "chip loadertag" }, loaderLogo(k), LOADER_INFO[k][0]) : h("span", { class: "chip" }, l);
+  };
   const side = h("aside", { class: "side" });
   if (d.game_versions.length) side.append(h("section", { class: "block" }, h("h3", null, "Minecraft"), chips(d.game_versions, 12)));
-  if (d.loaders.length) side.append(h("section", { class: "block" }, h("h3", null, "Loader"), chips(d.loaders, 8)));
+  if (d.loaders.length) side.append(h("section", { class: "block" }, h("h3", null, "Loader"), chips(d.loaders, 8, loaderChip)));
   const links = [...(d.page_url ? [{ label: "Auf " + (source === "curseforge" ? "CurseForge" : "Modrinth") + " öffnen", url: d.page_url }] : []), ...d.links];
   if (links.length) side.append(h("section", { class: "block" }, h("h3", null, "Links"), links.map((l) => h("button", { class: "linkrow", onclick: () => openUrl(l.url) }, l.label + " ↗"))));
   const facts = [d.license && ["Lizenz", d.license], d.updated && ["Aktualisiert", new Date(d.updated).toLocaleDateString()]].filter(Boolean);
@@ -175,7 +184,7 @@ async function installDialog(x, preselect) {
       const r = await invoke(x.source === "curseforge" ? "install_curseforge_pack" : "install_modrinth_pack", { project: x.id, version: sel.value, icon: x.icon || null });
       const inst = r.instance || r;
       installing = false; state.installBar = null;
-      instCache = null; closeModal(); toast("„" + inst.name + "“ installiert"); go("library"); manualDialog(r.manual || []);
+      listInstances.clear(); closeModal(); toast("„" + inst.name + "“ installiert"); go("library"); manualDialog(r.manual || []);
     } catch (e) {
       installing = false; state.installBar = null;
       if (String(e) === "cancelled") { toast("Installation abgebrochen"); return; }

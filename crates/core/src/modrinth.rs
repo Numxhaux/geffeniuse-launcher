@@ -15,6 +15,20 @@ pub struct Hit {
     pub author: String,
     #[serde(default)]
     pub categories: Vec<String>,
+    #[serde(default)]
+    pub featured_gallery: Option<String>,
+    #[serde(default)]
+    pub gallery: Vec<String>,
+}
+
+impl Hit {
+    pub fn preview_url(&self) -> Option<String> {
+        self.featured_gallery
+            .iter()
+            .chain(self.gallery.iter())
+            .find(|u| crate::details::image_host_ok(u))
+            .cloned()
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -295,5 +309,30 @@ mod tests {
         assert!(check_token("AANobbMI").is_ok());
         assert!(check_token("../x").is_err());
         assert!(check_token("").is_err());
+    }
+
+    #[test]
+    fn preview_url_picks_featured_or_gallery_and_filters_hosts() {
+        let mk = |featured: Option<&str>, gallery: &[&str]| Hit {
+            project_id: "id".into(),
+            slug: "s".into(),
+            title: "T".into(),
+            description: String::new(),
+            icon_url: None,
+            downloads: 0,
+            author: String::new(),
+            categories: vec![],
+            featured_gallery: featured.map(String::from),
+            gallery: gallery.iter().map(|s| (*s).into()).collect(),
+        };
+        assert_eq!(
+            mk(Some("https://cdn.modrinth.com/a.webp"), &["https://cdn.modrinth.com/b.webp"]).preview_url().as_deref(),
+            Some("https://cdn.modrinth.com/a.webp")
+        );
+        assert_eq!(
+            mk(Some("https://evil.example/a.webp"), &["https://cdn.modrinth.com/b.webp"]).preview_url().as_deref(),
+            Some("https://cdn.modrinth.com/b.webp")
+        );
+        assert_eq!(mk(None, &["http://cdn.modrinth.com/x.webp"]).preview_url(), None);
     }
 }

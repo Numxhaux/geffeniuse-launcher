@@ -374,12 +374,28 @@ function askDependencies(missing) {
 }
 const depRow = (d) => h("div", { class: "dep" }, logo(d.icon), h("span", { class: "title" }, d.title));
 
+function setInstallState(btn, status) {
+  btn.disabled = status !== "idle";
+  btn.classList.toggle("loading", status === "loading");
+  btn.classList.toggle("done", status === "done");
+  const label = tr(status === "loading" ? "Lädt …" : status === "done" ? "Installiert" : "Installieren");
+  if (btn.classList.contains("dlbtn")) {
+    const glyph = status === "loading" ? h("span", { class: "spin", "aria-hidden": "true" }) : icon(status === "done" ? "check" : "download");
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+    if (btn.classList.contains("pill")) btn.replaceChildren(glyph, document.createTextNode(label));
+    else btn.replaceChildren(glyph);
+  } else {
+    btn.textContent = label;
+  }
+}
+
 // Installs one search result and keeps the button in step. For mods it first asks about the mods it needs.
 async function installMod(i, x, btn, installed, kind = "mod", world = null, onDone = null) {
   const key = x.source === "curseforge" ? "cf:" + x.id : x.id;
   if (kind === "datapack" && !world) { toast("Wähle zuerst eine Welt", true); return; }
-  btn.disabled = true; btn.textContent = tr("Lädt …");
-  const reset = () => { btn.disabled = false; btn.textContent = tr("Installieren"); };
+  setInstallState(btn, "loading");
+  const reset = () => setInstallState(btn, "idle");
   try {
     let deps = false;
     if (kind === "mod") {
@@ -388,12 +404,12 @@ async function installMod(i, x, btn, installed, kind = "mod", world = null, onDo
         const answer = await askDependencies(missing);
         if (answer === null) { reset(); return; }
         deps = answer;
-        btn.disabled = true; btn.textContent = tr("Lädt …");
+        setInstallState(btn, "loading");
       }
     }
     const r = await invoke(kind === "mod" ? "install_mod" : "install_content", kind === "mod" ? { id: i.id, project: x.id, source: x.source, deps } : { id: i.id, kind, project: x.id, world });
     if (r.installed.length) {
-      installed.add(key); btn.textContent = tr("Installiert");
+      installed.add(key); setInstallState(btn, "done");
       depCache.delete(depKey(i, x));
       toast(r.installed.length > 1 ? r.installed[r.installed.length - 1] + " und " + (r.installed.length - 1) + " benötigte Mods installiert" : r.installed[0] + " installiert");
       onDone?.();
@@ -408,14 +424,15 @@ function openModProject(i, x, kind = "mod") { state.project = { source: x.source
 // One row per mod that x needs, each installable on its own.
 function depItems(i, x, list, installed, repaint) {
   return list.map((d) => {
-    const b = h("button", { class: d.installed ? "" : "primary", disabled: d.installed }, d.installed ? "Installiert" : "Installieren");
+    const b = h("button", { class: "dlbtn sm" });
+    setInstallState(b, d.installed ? "done" : "idle");
     b.onclick = async () => {
-      b.disabled = true; b.textContent = tr("Lädt …");
+      setInstallState(b, "loading");
       try {
         const r = await invoke("install_mod", { id: i.id, project: d.id, source: x.source, deps: false });
         if (r.installed.length) { d.installed = true; installed.add(x.source === "curseforge" ? "cf:" + d.id : d.id); toast(r.installed[0] + " installiert"); }
         repaint();
-      } catch (e) { toast(String(e), true); b.disabled = false; b.textContent = tr("Installieren"); }
+      } catch (e) { toast(String(e), true); setInstallState(b, "idle"); }
     };
     return h("div", { class: "dep" }, logo(d.icon), h("span", { class: "title" }, d.title), b);
   });
@@ -423,8 +440,8 @@ function depItems(i, x, list, installed, repaint) {
 function modHit(i, x, installed, kind = "mod", world = () => null) {
   const fmt = new Intl.NumberFormat(undefined, { notation: "compact" });
   const key = x.source === "curseforge" ? "cf:" + x.id : x.id;
-  const btn = h("button", { class: "primary" }, installed.has(key) ? "Installiert" : "Installieren");
-  btn.disabled = installed.has(key);
+  const btn = h("button", { class: "dlbtn" });
+  setInstallState(btn, installed.has(key) ? "done" : "idle");
   const depChip = h("button", { class: "depchip", hidden: true, "aria-expanded": "false" });
   const depPanel = h("div", { class: "deppanel", hidden: true });
   const paintDeps = (list) => {
@@ -440,7 +457,9 @@ function modHit(i, x, installed, kind = "mod", world = () => null) {
   };
   const refreshDeps = () => withDepSlot(() => loadDeps(i, x)).then((list) => { if (list.length) paintDeps(list); });
   btn.onclick = (e) => { e.stopPropagation(); installMod(i, x, btn, installed, kind, world(), () => { depCache.delete(depKey(i, x)); refreshDeps(); }); };
-  const row = h("div", { class: "block hit", tabindex: "0", role: "link", "aria-label": x.title, onclick: () => openModProject(i, x, kind) },
+  const preview = x.preview || null;
+  const row = h("div", { class: "block hit" + (preview ? " preview-bg" : ""), tabindex: "0", role: "link", "aria-label": x.title, onclick: () => openModProject(i, x, kind) },
+    preview ? h("img", { class: "preview-art", src: preview, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" }) : null,
     logo(x.icon),
     h("div", { style: "min-width:0" },
       h("div", { class: "title" }, x.title, x.author ? h("span", { class: "dim small" }, "  von " + x.author) : null),

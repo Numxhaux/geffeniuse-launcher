@@ -14,11 +14,11 @@ async function viewShots(v) {
   if (key !== shotsGridKey || !shotsGridEl) {
     shotsObserver?.disconnect();
     shotsObserver = null;
-    const src = (s) => pUrl(`shot/${encodeURIComponent(s.instance_id)}/${encodeURIComponent(s.file)}?m=${s.modified}`);
+    const shotUrl = (kind, s) => pUrl(`${kind}/${encodeURIComponent(s.instance_id)}/${encodeURIComponent(s.file)}?m=${s.modified}`);
     const grid = h("div", { class: "shots" });
     let cursor = 0;
-    const tile = (s) => h("button", { class: "shot sunk", title: s.file, onclick: () => openImageModal(src(s), s.file, s.instance_name + " · " + s.file) },
-      h("img", { src: src(s), alt: s.file, loading: "lazy", decoding: "async" }));
+    const tile = (s) => h("button", { class: "shot sunk", title: s.file, onclick: () => openImageModal(shotUrl("shot", s), s.file, s.instance_name + " · " + s.file) },
+      h("img", { src: shotUrl("thumb", s), alt: s.file, width: 480, height: 270, loading: "lazy", decoding: "async" }));
     const more = () => {
       const end = Math.min(cursor + SHOTS_BATCH, shots.length);
       for (; cursor < end; cursor++) grid.append(tile(shots[cursor]));
