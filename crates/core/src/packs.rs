@@ -8,9 +8,15 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 
-const MAX_ENTRIES: usize = 50_000;
-const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
+const MAX_ENTRIES: usize = 250_000;
+const MIN_UNPACK_BUDGET: u64 = 1024 * 1024 * 1024;
+const MAX_UNPACKED: u64 = 64 * 1024 * 1024 * 1024;
+const MAX_UNPACK_RATIO: u64 = 100;
 const MAX_INDEX: u64 = 16 * 1024 * 1024;
+
+fn unpack_limit(archive_bytes: u64) -> u64 {
+    archive_bytes.saturating_mul(MAX_UNPACK_RATIO).clamp(MIN_UNPACK_BUDGET, MAX_UNPACKED)
+}
 
 fn read_entry(path: &Path, name: &str) -> Result<Vec<u8>> {
     let mut z = zip::ZipArchive::new(std::fs::File::open(path)?)?;
@@ -23,32 +29,53 @@ fn read_entry(path: &Path, name: &str) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Extract `prefix/...` entries into `dest`, with zip-slip, count and size limits.
-fn extract_prefix(path: &Path, prefix: &str, dest: &Path) -> Result<u64> {
-    let mut z = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+/// Extract `<prefix>/...` entries in order into `dest`, with zip-slip, symlink, count and actual-size limits.
+fn extract_prefixes(path: &Path, prefixes: &[&str], dest: &Path) -> Result<u64> {
+    let file = std::fs::File::open(path)?;
+    let limit = unpack_limit(file.metadata()?.len());
+    let mut z = zip::ZipArchive::new(file)?;
     if z.len() > MAX_ENTRIES {
         bail!("archive has too many entries");
     }
-    let mut total = 0u64;
-    for i in 0..z.len() {
-        let mut e = z.by_index(i)?;
-        let name = e.name()?.replace('\\', "/");
-        let Some(rel) = name.strip_prefix(prefix).and_then(|r| r.strip_prefix('/')) else { continue };
-        if rel.is_empty() || e.is_dir() {
-            continue;
+    extract_from_archive(&mut z, prefixes, dest, limit)
+}
+
+fn extract_prefix(path: &Path, prefix: &str, dest: &Path) -> Result<u64> {
+    extract_prefixes(path, &[prefix], dest)
+}
+
+fn extract_from_archive<R: Read + std::io::Seek>(z: &mut zip::ZipArchive<R>, prefixes: &[&str], dest: &Path, limit: u64) -> Result<u64> {
+    let mut written = 0u64;
+    for prefix in prefixes {
+        for i in 0..z.len() {
+            let mut e = z.by_index(i)?;
+            if e.is_dir() || e.is_symlink() {
+                continue;
+            }
+            let name = e.name()?.replace('\\', "/");
+            let Some(rel) = name.strip_prefix(prefix).and_then(|r| r.strip_prefix('/')) else { continue };
+            if rel.is_empty() {
+                continue;
+            }
+            let out = safe_join(dest, rel)?;
+            let remaining = limit.saturating_sub(written);
+            if e.size() > remaining {
+                bail!("archive too large when unpacked");
+            }
+            if let Some(p) = out.parent() {
+                std::fs::create_dir_all(p)?;
+            }
+            let mut f = std::fs::File::create(&out)?;
+            let n = std::io::copy(&mut (&mut e).take(remaining.saturating_add(1)), &mut f)?;
+            if n > remaining {
+                drop(f);
+                let _ = std::fs::remove_file(&out);
+                bail!("archive too large when unpacked");
+            }
+            written += n;
         }
-        let out = safe_join(dest, rel)?;
-        total = total.saturating_add(e.size());
-        if total > MAX_UNPACKED {
-            bail!("archive too large when unpacked");
-        }
-        if let Some(p) = out.parent() {
-            std::fs::create_dir_all(p)?;
-        }
-        let mut f = std::fs::File::create(&out)?;
-        std::io::copy(&mut (&mut e).take(MAX_UNPACKED), &mut f)?;
     }
-    Ok(total)
+    Ok(written)
 }
 
 #[derive(Deserialize)]
@@ -105,12 +132,7 @@ pub async fn import_mrpack(
             jobs.push(Job { url: url.clone(), dest: safe_join(&game, &f.path)?, sha1: Some(sha1), size: f.file_size });
         }
         let (a, g) = (file.to_path_buf(), game.clone());
-        tokio::task::spawn_blocking(move || -> Result<()> {
-            extract_prefix(&a, "overrides", &g)?;
-            extract_prefix(&a, "client-overrides", &g)?;
-            Ok(())
-        })
-        .await??;
+        tokio::task::spawn_blocking(move || extract_prefixes(&a, &["overrides", "client-overrides"], &g)).await??;
         download_all(client, jobs, concurrency, on_progress).await
     }
     .await;
@@ -440,11 +462,24 @@ mod tests {
 
     #[test]
     fn extracts_overrides() {
-        let z = make_zip(&[("overrides/config/a.toml", b"hi"), ("other/b", b"no")]);
+        let z = make_zip(&[("client-overrides/config/a.toml", b"client"), ("overrides/config/a.toml", b"base"), ("other/b", b"no")]);
         let dest = std::env::temp_dir().join(format!("gn-{}", uuid::Uuid::new_v4()));
-        extract_prefix(&z, "overrides", &dest).unwrap();
-        assert_eq!(std::fs::read(dest.join("config/a.toml")).unwrap(), b"hi");
+        extract_prefixes(&z, &["overrides", "client-overrides"], &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("config/a.toml")).unwrap(), b"client");
         assert!(!dest.join("other").exists());
+    }
+
+    #[test]
+    fn unpack_budget_scales_with_archive_size_and_enforces_limit() {
+        assert_eq!(unpack_limit(1024 * 1024), MIN_UNPACK_BUDGET);
+        assert_eq!(unpack_limit(50 * 1024 * 1024), 50 * 1024 * 1024 * MAX_UNPACK_RATIO);
+        assert_eq!(unpack_limit(3 * 1024 * 1024 * 1024), MAX_UNPACKED);
+
+        let z = make_zip(&[("overrides/a.bin", b"123456"), ("overrides/b.bin", b"789012")]);
+        let mut arch = zip::ZipArchive::new(std::fs::File::open(&z).unwrap()).unwrap();
+        let dest = std::env::temp_dir().join(format!("gn-{}", uuid::Uuid::new_v4()));
+        assert!(extract_from_archive(&mut arch, &["overrides"], &dest, 10).is_err());
+        let _ = std::fs::remove_dir_all(&dest);
     }
 
     #[test]
