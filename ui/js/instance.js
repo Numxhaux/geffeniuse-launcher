@@ -94,5 +94,5 @@ async function viewInstance(v) {
 }
 const fmtMb = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1e3)) + " KB");
 const logo = (url) => url
-  ? h("img", { class: "logo", src: url, alt: "", width: 52, height: 52, loading: "lazy", referrerpolicy: "no-referrer" })
+  ? h("img", { class: "logo", src: url, alt: "", width: 52, height: 52, loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" })
   : h("div", { class: "logo ph" }, cube("stone", "sm"));

@@ -212,6 +212,8 @@ async function contentAdd(body, i, ctx) {
   if (!kinds.some(([k]) => k === state.addKind)) state.addKind = kinds[0][0];
   const panel = h("div", null);
   const fill = async (kind) => {
+    activeDepObs?.disconnect();
+    activeDepObs = null;
     const s = state.settings;
     const sources = kind === "mod" ? [["modrinth", "Modrinth", s.modrinth_enabled], ["curseforge", "CurseForge", s.curseforge_enabled && (s.curseforge_key || s.curseforge_proxy !== false)]].filter((x) => x[2]) : [];
     if (kind === "mod" && !sources.some((x) => x[0] === state.modSource)) state.modSource = sources[0]?.[0] || "modrinth";
@@ -226,12 +228,15 @@ async function contentAdd(body, i, ctx) {
     let latest = 0;
     const run = async () => {
       const mine = ++latest;
+      activeDepObs?.disconnect();
+      activeDepObs = null;
       results.replaceChildren(skeleton(4));
       let hits;
       try { hits = await invoke(kind === "mod" ? "search_mods" : "search_content", kind === "mod" ? { id: i.id, query: q.value, offset: 0, source: state.modSource } : { id: i.id, kind, query: q.value, offset: 0 }); }
       catch (e) { if (mine === latest) results.replaceChildren(h("div", { class: "empty block" }, String(e))); return; }
-      if (mine !== latest) return;
-      results.replaceChildren(...(hits.length ? hits.map((x) => modHit(i, x, installed, kind, () => state.addWorld || null)) : [h("p", { class: "dim" }, kind === "mod" ? "Nichts gefunden für " + i.mc_version + " mit " + i.loader + "." : "Nichts gefunden.")]));
+      if (mine !== latest || !results.isConnected) return;
+      const observe = kind === "mod" ? makeDepObserver(results) : null;
+      results.replaceChildren(...(hits.length ? hits.map((x) => modHit(i, x, installed, kind, () => state.addWorld || null, observe)) : [h("p", { class: "dim" }, kind === "mod" ? "Nichts gefunden für " + i.mc_version + " mit " + i.loader + "." : "Nichts gefunden.")]));
     };
     q.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
     panel.replaceChildren(...[
@@ -438,7 +443,29 @@ function depItems(i, x, list, installed, repaint) {
     return h("div", { class: "dep" }, logo(d.icon), h("span", { class: "title" }, d.title), b);
   });
 }
-function modHit(i, x, installed, kind = "mod", world = () => null) {
+let activeDepObs = null;
+function makeDepObserver(container) {
+  activeDepObs?.disconnect();
+  const pending = new Map();
+  const obs = new IntersectionObserver((entries) => {
+    if (!container.isConnected) {
+      obs.disconnect();
+      pending.clear();
+      if (activeDepObs === obs) activeDepObs = null;
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      obs.unobserve(e.target);
+      const run = pending.get(e.target);
+      pending.delete(e.target);
+      if (run && e.target.isConnected) run();
+    }
+  }, { root: $("#view"), rootMargin: "160px 0px" });
+  activeDepObs = obs;
+  return (el, fn) => { pending.set(el, fn); obs.observe(el); };
+}
+function modHit(i, x, installed, kind = "mod", world = () => null, observe = null) {
   const fmt = new Intl.NumberFormat(undefined, { notation: "compact" });
   const key = x.source === "curseforge" ? "cf:" + x.id : x.id;
   const btn = h("button", { class: "dlbtn" });
@@ -456,8 +483,6 @@ function modHit(i, x, installed, kind = "mod", world = () => null) {
     const open = depPanel.hidden;
     depPanel.hidden = !open; depChip.setAttribute("aria-expanded", String(open));
   };
-  const refreshDeps = () => withDepSlot(() => loadDeps(i, x)).then((list) => { if (list.length) paintDeps(list); });
-  btn.onclick = (e) => { e.stopPropagation(); installMod(i, x, btn, installed, kind, world(), () => { depCache.delete(depKey(i, x)); refreshDeps(); }); };
   const preview = x.preview || null;
   const row = h("div", { class: "block hit" + (preview ? " preview-bg" : ""), tabindex: "0", role: "link", "aria-label": x.title, onclick: () => openModProject(i, x, kind) },
     preview ? h("img", { class: "preview-art", src: preview, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" }) : null,
@@ -469,9 +494,18 @@ function modHit(i, x, installed, kind = "mod", world = () => null) {
       depChip),
     btn);
   row.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === row) openModProject(i, x, kind); });
-  if (kind !== "mod") return row;
-  setTimeout(refreshDeps, 0);
-  return h("div", { class: "hitwrap" }, row, depPanel);
+  if (kind !== "mod") {
+    btn.onclick = (e) => { e.stopPropagation(); installMod(i, x, btn, installed, kind, world()); };
+    return row;
+  }
+  const wrap = h("div", { class: "hitwrap" }, row, depPanel);
+  const refreshDeps = () => {
+    if (!wrap.isConnected) return;
+    withDepSlot(() => (wrap.isConnected ? loadDeps(i, x) : Promise.resolve([]))).then((list) => { if (list.length && wrap.isConnected) paintDeps(list); });
+  };
+  btn.onclick = (e) => { e.stopPropagation(); installMod(i, x, btn, installed, kind, world(), () => { depCache.delete(depKey(i, x)); refreshDeps(); }); };
+  if (observe) observe(wrap, refreshDeps); else refreshDeps();
+  return wrap;
 }
 
 // Placeholder rows keep the page's shape while data loads, so it does not jump when it arrives.

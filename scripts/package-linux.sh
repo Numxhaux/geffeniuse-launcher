@@ -10,6 +10,12 @@ set -euo pipefail
 umask 022
 V="${1:?usage: package-linux.sh <version>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; OUT="${GEFFENIUSE_DIST:-$HOME/ssd}"; TMP="${TMPDIR:-/tmp}"
+BIN="$ROOT/target/release/geffeniuse"
+V_RE="${V//./\\.}"
+if [ ! -x "$BIN" ] || [ "$BIN" -ot "$ROOT/src-tauri/Cargo.toml" ] || [ "$BIN" -ot "$ROOT/crates/core/Cargo.toml" ] || [ "$BIN" -ot "$ROOT/src-tauri/tauri.conf.json" ] || ! strings -a "$BIN" | grep -E "(^|[^0-9.])${V_RE}([^0-9.]|$)" >/dev/null; then
+  echo "error: $BIN is missing or not built for version $V (run cargo build --release -p geffeniuse first)" >&2
+  exit 1
+fi
 ID=de.deldown.geffeniuse
 DESKTOP="[Desktop Entry]
 Type=Application
