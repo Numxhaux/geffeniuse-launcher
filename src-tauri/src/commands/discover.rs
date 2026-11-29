@@ -107,14 +107,22 @@ pub(crate) async fn curseforge_pack_versions(app: State<'_, App>, project: Strin
 
 #[tauri::command]
 pub(crate) async fn install_curseforge_pack(app: State<'_, App>, handle: AppHandle, project: String, version: String, icon: Option<String>) -> R<ImportResult> {
-    cancellable(&app, install_curseforge_pack_inner(&app, handle, project, version, icon)).await
+    cancellable(&app, |cancel| install_curseforge_pack_inner(&app, handle, project, version, icon, cancel)).await
 }
 
-pub(crate) async fn install_curseforge_pack_inner(app: &App, handle: AppHandle, project: String, version: String, icon: Option<String>) -> R<ImportResult> {
+pub(crate) async fn install_curseforge_pack_inner(
+    app: &App,
+    handle: AppHandle,
+    project: String,
+    version: String,
+    icon: Option<String>,
+    cancel: core::packs::Cancel,
+) -> R<ImportResult> {
+    emit_progress(&handle, "prepare", Progress { done: 0, total: 0 });
     let (pid, fid): (u32, u32) = (project.parse().map_err(err)?, version.parse().map_err(err)?);
     let settings = app.settings.lock().await.clone();
     let cf = cf_client(&settings)?;
-    let files = cf.mod_files(&app.http, pid).await.map_err(err)?;
+    let files = cancel.run(cf.mod_files(&app.http, pid)).await.map_err(err)?;
     let f = files.into_iter().find(|f| f.id == fid).ok_or("version not found")?;
     let url = f.download_url.clone().ok_or("The author does not allow downloads outside curseforge.com")?;
     if !core::download::pack_host_allowed(&url) || !f.file_name.ends_with(".zip") {
@@ -122,18 +130,35 @@ pub(crate) async fn install_curseforge_pack_inner(app: &App, handle: AppHandle, 
     }
     let dest = app.dirs.cache().join(format!("cf-{fid}.zip"));
     let job = core::download::Job { url, dest: dest.clone(), sha1: f.sha1(), size: Some(f.file_length) };
-    core::download::download_one(&app.http, &job).await.map_err(err)?;
+    let dl = cancel.run(core::download::download_one(&app.http, &job)).await;
+    if let Err(e) = dl {
+        let _ = tokio::fs::remove_file(&dest).await;
+        return Err(err(e));
+    }
     let h = handle.clone();
-    let r = core::packs::import_curseforge_zip(&app.dirs, &app.http, &cf, &dest, settings.parallel_downloads as usize, move |p| emit_progress(&h, "pack", p)).await;
+    let r = core::packs::import_curseforge_zip(&app.dirs, &app.http, &cf, &dest, settings.parallel_downloads as usize, cancel.clone(), move |stage, p| emit_progress(&h, stage, p)).await;
     let _ = tokio::fs::remove_file(&dest).await;
     let r = r.map_err(err)?;
     let mut inst = r.instance;
-    inst.source = Some(format!("curseforge:{pid}"));
-    core::instance::save(&app.dirs, &inst).await.map_err(err)?;
-    apply_pack_icon(app, &inst.id, icon).await;
-    let _ = core::mods::identify(&app.dirs, &app.http, &inst.id).await;
-    let instance = core::instance::get(&app.dirs, &inst.id).await.map_err(err)?;
-    Ok(ImportResult { instance, manual: r.manual })
+    let finish: R<ImportResult> = async {
+        inst.source = Some(format!("curseforge:{pid}"));
+        core::instance::save(&app.dirs, &inst).await.map_err(err)?;
+        if cancel.is_cancelled() {
+            return Err("cancelled".into());
+        }
+        apply_pack_icon(app, &inst.id, icon).await;
+        emit_progress(&handle, "identify", Progress { done: 0, total: 0 });
+        if cancel.run(core::mods::identify(&app.dirs, &app.http, &inst.id)).await.is_err() && cancel.is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let instance = core::instance::get(&app.dirs, &inst.id).await.map_err(err)?;
+        Ok(ImportResult { instance, manual: r.manual })
+    }
+    .await;
+    if finish.is_err() && cancel.is_cancelled() {
+        let _ = core::instance::delete(&app.dirs, &inst.id).await;
+    }
+    finish
 }
 
 #[tauri::command]
@@ -151,11 +176,19 @@ pub(crate) async fn modpack_contents(app: State<'_, App>, source: String, projec
 
 #[tauri::command]
 pub(crate) async fn install_modrinth_pack(app: State<'_, App>, handle: AppHandle, project: String, version: String, icon: Option<String>) -> R<Instance> {
-    cancellable(&app, install_modrinth_pack_inner(&app, handle, project, version, icon)).await
+    cancellable(&app, |cancel| install_modrinth_pack_inner(&app, handle, project, version, icon, cancel)).await
 }
 
-pub(crate) async fn install_modrinth_pack_inner(app: &App, handle: AppHandle, project: String, version: String, icon: Option<String>) -> R<Instance> {
-    let versions = core::modrinth::versions(&app.http, &project).await.map_err(err)?;
+pub(crate) async fn install_modrinth_pack_inner(
+    app: &App,
+    handle: AppHandle,
+    project: String,
+    version: String,
+    icon: Option<String>,
+    cancel: core::packs::Cancel,
+) -> R<Instance> {
+    emit_progress(&handle, "prepare", Progress { done: 0, total: 0 });
+    let versions = cancel.run(core::modrinth::versions(&app.http, &project)).await.map_err(err)?;
     let v = versions.iter().find(|v| v.id == version).ok_or("version not found")?;
     let f = core::modrinth::primary_file(v).ok_or("version has no file")?;
     if !core::download::pack_host_allowed(&f.url) || !f.filename.ends_with(".mrpack") {
@@ -163,21 +196,55 @@ pub(crate) async fn install_modrinth_pack_inner(app: &App, handle: AppHandle, pr
     }
     let dest = app.dirs.cache().join(format!("{}.mrpack", v.id));
     let job = core::download::Job { url: f.url.clone(), dest: dest.clone(), sha1: f.hashes.sha1.clone(), size: Some(f.size) };
-    core::download::download_one(&app.http, &job).await.map_err(err)?;
+    let dl = cancel.run(core::download::download_one(&app.http, &job)).await;
+    if let Err(e) = dl {
+        let _ = tokio::fs::remove_file(&dest).await;
+        return Err(err(e));
+    }
     let conc = app.settings.lock().await.parallel_downloads as usize;
     let h = handle.clone();
-    let mut inst = core::packs::import_mrpack(&app.dirs, &app.http, &dest, conc, move |p| emit_progress(&h, "pack", p)).await.map_err(err)?;
-    inst.source = Some(format!("modrinth:{project}"));
-    core::instance::save(&app.dirs, &inst).await.map_err(err)?;
-    let _ = tokio::fs::remove_file(dest).await;
-    apply_pack_icon(app, &inst.id, icon).await;
-    let _ = core::mods::identify(&app.dirs, &app.http, &inst.id).await;
-    core::instance::get(&app.dirs, &inst.id).await.map_err(err)
+    let inst = core::packs::import_mrpack(&app.dirs, &app.http, &dest, conc, cancel.clone(), move |stage, p| emit_progress(&h, stage, p)).await;
+    let _ = tokio::fs::remove_file(&dest).await;
+    let mut inst = inst.map_err(err)?;
+    let finish: R<Instance> = async {
+        inst.source = Some(format!("modrinth:{project}"));
+        core::instance::save(&app.dirs, &inst).await.map_err(err)?;
+        if cancel.is_cancelled() {
+            return Err("cancelled".into());
+        }
+        apply_pack_icon(app, &inst.id, icon).await;
+        emit_progress(&handle, "identify", Progress { done: 0, total: 0 });
+        if cancel.run(core::mods::identify(&app.dirs, &app.http, &inst.id)).await.is_err() && cancel.is_cancelled() {
+            return Err("cancelled".into());
+        }
+        core::instance::get(&app.dirs, &inst.id).await.map_err(err)
+    }
+    .await;
+    if finish.is_err() && cancel.is_cancelled() {
+        let _ = core::instance::delete(&app.dirs, &inst.id).await;
+    }
+    finish
 }
 
-/// Runs a modpack installation that the user can abort. Everything the run created is removed again.
-pub(crate) async fn cancellable<T>(app: &App, work: impl std::future::Future<Output = R<T>>) -> R<T> {
-    let cancel = std::sync::Arc::new(tokio::sync::Notify::new());
+struct PackSlotGuard<'a>(&'a std::sync::Mutex<Option<core::packs::Cancel>>);
+impl Drop for PackSlotGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = None;
+        }
+    }
+}
+
+/// Runs a modpack installation that the user can abort cooperatively. The worker finishes and cleans
+/// up only its own files before the slot is released, never touching unrelated instances.
+pub(crate) async fn cancellable<T, Fut>(
+    app: &App,
+    work: impl FnOnce(core::packs::Cancel) -> Fut,
+) -> R<T>
+where
+    Fut: std::future::Future<Output = R<T>>,
+{
+    let cancel = core::packs::Cancel::default();
     {
         let mut slot = app.pack_cancel.lock().unwrap();
         if slot.is_some() {
@@ -185,23 +252,13 @@ pub(crate) async fn cancellable<T>(app: &App, work: impl std::future::Future<Out
         }
         *slot = Some(cancel.clone());
     }
-    let before: std::collections::HashSet<String> = core::instance::list(&app.dirs).await.map(|l| l.into_iter().map(|i| i.id).collect()).unwrap_or_default();
-    let result = tokio::select! {
-        r = work => r,
-        () = cancel.notified() => {
-            for i in core::instance::list(&app.dirs).await.unwrap_or_default().into_iter().filter(|i| !before.contains(&i.id)) {
-                let _ = core::instance::delete(&app.dirs, &i.id).await;
-            }
-            Err("cancelled".to_string())
-        }
-    };
-    *app.pack_cancel.lock().unwrap() = None;
-    result
+    let _guard = PackSlotGuard(&app.pack_cancel);
+    work(cancel).await
 }
 
 #[tauri::command]
 pub(crate) fn cancel_pack_install(app: State<'_, App>) {
-    if let Some(n) = app.pack_cancel.lock().unwrap().as_ref() {
-        n.notify_one();
+    if let Some(cancel) = app.pack_cancel.lock().unwrap().as_ref() {
+        cancel.trigger();
     }
 }

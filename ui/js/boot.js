@@ -57,14 +57,9 @@ async function handleDrop(paths) {
     } catch (e) { toast(String(e), true); }
     return;
   }
-  const packs = paths.filter((p) => /\.mrpack$/i.test(p));
+  const packs = paths.filter((p) => /\.(mrpack|zip)$/i.test(p));
   if (!packs.length) { toast("Öffne ein Modpack, um Dateien hinzuzufügen"); return; }
-  toast("Import läuft …");
-  for (const path of packs) {
-    try { const r = await invoke("import_pack_file", { path }); toast("„" + r.instance.name + "“ importiert"); manualDialog(r.manual); }
-    catch (e) { toast(String(e), true); }
-  }
-  refresh();
+  for (const path of packs) await runPackImport(path);
 }
 listen("tauri://drag-enter", () => showDrop(true));
 listen("tauri://drag-leave", () => showDrop(false));

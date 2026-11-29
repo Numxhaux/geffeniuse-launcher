@@ -270,9 +270,16 @@ button .spin { width: 15px; height: 15px; flex: none; border: 2px solid rgba(255
 #toast { position: fixed; right: 18px; bottom: 18px; z-index: 20; display: grid; gap: 8px; }
 .toast { padding: 10px 14px; background: var(--panel2); border: var(--px) solid var(--line); border-left: 4px solid var(--accent-hi); max-width: 380px; border-radius: 0; }
 .toast.error { border-left-color: var(--danger); }
+.toast.job { width: 340px; max-width: calc(100vw - 36px); display: grid; gap: 8px; padding: 14px 16px; }
+.job-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.job-head[hidden] { display: none; }
+.job-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 
 .bar { height: 16px; background: var(--bg); border: var(--px) solid var(--line); border-radius: 0; }
 .bar > i { display: block; height: 100%; background: var(--accent); background-image: repeating-linear-gradient(90deg, transparent 0 6px, rgba(0,0,0,.22) 6px 8px); transition: width 120ms linear; }
+.bar.indet > i { width: 100% !important; background-size: 16px 100%; animation: bar-move 600ms linear infinite; }
+@keyframes bar-move { from { background-position: 0 0; } to { background-position: 16px 0; } }
+[data-motion="off"] .bar.indet > i { animation: none; }
 .empty { padding: 46px 20px; text-align: center; color: var(--dim); display: grid; gap: 14px; justify-items: center; }
 .settings-grid { display: grid; gap: 16px; max-width: 720px; }
 .settings-grid section { padding: 20px; display: grid; gap: 18px; align-content: start; }

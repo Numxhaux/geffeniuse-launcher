@@ -173,25 +173,29 @@ async function installDialog(x, preselect) {
     return box;
   };
   const sel = dropdown({ options: versions.map((vv) => [vv.id, `${vv.name}  ·  ${vv.game_versions.slice(-1)[0] || ""}  ·  ${vv.loaders.join(", ")}`, thumb(vv)]), value: preselect || versions[0]?.id, label: "Version" });
-  const bar = h("div", { class: "bar", hidden: true }, h("i", { style: "width:0%" }));
+  const progText = h("div", { class: "small dim" }, "Lese Archiv …");
+  const progPct = h("span", { class: "small dim count" }, "");
+  const progRow = h("div", { class: "job-head", hidden: true }, progText, progPct);
+  const bar = h("div", { class: "bar indet", hidden: true }, h("i", { style: "width:100%" }));
   let installing = false;
   const go_ = h("button", { class: "primary", onclick: async () => {
-    go_.disabled = true; bar.hidden = false;
+    if (state.packProg) { toast("Ein anderer Import läuft bereits", true); return; }
+    go_.disabled = true; progRow.hidden = false; bar.hidden = false;
+    state.packProg = { text: progText, pct: progPct, bar };
     // Closing the dialog (X, Esc, outside click) while installing aborts the installation.
     modalOnClose = () => { if (installing) invoke("cancel_pack_install").catch(() => {}); };
     installing = true;
     try {
       const r = await invoke(x.source === "curseforge" ? "install_curseforge_pack" : "install_modrinth_pack", { project: x.id, version: sel.value, icon: x.icon || null });
       const inst = r.instance || r;
-      installing = false; state.installBar = null;
+      installing = false; if (state.packProg?.bar === bar) state.packProg = null;
       listInstances.clear(); closeModal(); toast("„" + inst.name + "“ installiert"); go("library"); manualDialog(r.manual || []);
     } catch (e) {
-      installing = false; state.installBar = null;
+      installing = false; if (state.packProg?.bar === bar) state.packProg = null;
       if (String(e) === "cancelled") { toast("Installation abgebrochen"); return; }
-      toast(String(e), true); go_.disabled = false; bar.hidden = true;
+      toast(String(e), true); go_.disabled = false; progRow.hidden = true; bar.hidden = true;
     }
   } }, "Installieren");
-  body.replaceChildren(h("h2", null, x.title), h("div", { class: "field" }, h("span", null, "Version"), sel), bar,
+  body.replaceChildren(h("h2", null, x.title), h("div", { class: "field" }, h("span", null, "Version"), sel), progRow, bar,
     h("div", { class: "row" }, go_, h("button", { onclick: closeModal }, "Abbrechen")));
-  state.installBar = bar;
 }

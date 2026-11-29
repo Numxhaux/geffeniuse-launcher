@@ -47,6 +47,13 @@ const MUST_TRANSLATE = [
   "Zum Hinzufügen loslassen",
   "Fabric API automatisch in neue Modpacks packen",
   "Bei Fabric kommt Fabric API dazu, bei Quilt QFAPI. Fast alle Mods brauchen das. Forge und NeoForge bringen es selbst mit.",
+  "Lese Archiv …",
+  "Entpacke Dateien",
+  "Lade Dateien",
+  "Erkenne Mods …",
+  "Breche ab …",
+  "Import abgebrochen",
+  "Ein anderer Import läuft bereits",
 ];
 
 test("every German UI sentence has an English translation", () => {

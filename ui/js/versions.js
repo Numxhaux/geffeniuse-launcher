@@ -307,14 +307,41 @@ async function createDialog() {
   fillGrid();
   name.select();
 }
+async function runPackImport(path) {
+  if (state.packProg) { toast("Ein anderer Import läuft bereits", true); return; }
+  const name = path.split(/[\\/]/).pop() || "Modpack";
+  const text = h("div", { class: "small dim" }, "Lese Archiv …");
+  const pct = h("span", { class: "small dim count" }, "");
+  const bar = h("div", { class: "bar indet" }, h("i", { style: "width:100%" }));
+  const cancelBtn = h("button", { class: "small", onclick: () => {
+    cancelBtn.disabled = true;
+    cancelBtn.textContent = tr("Breche ab …");
+    invoke("cancel_pack_install").catch(() => {});
+  } }, "Abbrechen");
+  const card = h("div", { class: "toast job" },
+    h("div", { class: "job-head" }, h("strong", { class: "job-name", title: name }, name), pct),
+    text, bar,
+    h("div", { class: "row", style: "justify-content:flex-end" }, cancelBtn));
+  $("#toast").append(card);
+  state.packProg = { text, pct, bar };
+  try {
+    const r = await invoke("import_pack_file", { path });
+    listInstances.clear();
+    toast("„" + r.instance.name + "“ importiert");
+    manualDialog(r.manual || []);
+    refresh();
+  } catch (e) {
+    if (String(e) === "cancelled") toast("Import abgebrochen");
+    else toast(String(e), true);
+  } finally {
+    if (state.packProg?.bar === bar) state.packProg = null;
+    card.remove();
+  }
+}
 async function importFile() {
   const path = await call("pick_pack_file");
   if (!path) return;
-  toast("Import läuft …");
-  const r = await call("import_pack_file", { path });
-  toast("„" + r.instance.name + "“ importiert");
-  manualDialog(r.manual);
-  refresh();
+  await runPackImport(path);
 }
 function manualDialog(manual) {
   if (!manual.length) return;

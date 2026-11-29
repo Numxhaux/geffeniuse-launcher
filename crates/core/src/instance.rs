@@ -148,12 +148,19 @@ pub async fn create(
     if !crate::paths::file_name_ok(mc_version) {
         bail!("invalid Minecraft version");
     }
+    tokio::fs::create_dir_all(dirs.instances()).await?;
     let base = slug(name);
     let mut id = base.clone();
-    let mut n = 1;
-    while dirs.instance(&id).exists() {
-        n += 1;
-        id = format!("{base}-{n}");
+    let mut n = 1u32;
+    loop {
+        match tokio::fs::create_dir(dirs.instance(&id)).await {
+            Ok(()) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                n += 1;
+                id = format!("{base}-{n}");
+            }
+            Err(e) => return Err(e.into()),
+        }
     }
     let inst = Instance {
         id: id.clone(),
@@ -171,8 +178,15 @@ pub async fn create(
         playtime_secs: 0,
         sync_settings: true,
     };
-    tokio::fs::create_dir_all(dirs.instance(&id).join("minecraft")).await?;
-    save(dirs, &inst).await?;
+    let setup = async {
+        tokio::fs::create_dir(dirs.instance(&id).join("minecraft")).await?;
+        save(dirs, &inst).await
+    }
+    .await;
+    if let Err(e) = setup {
+        let _ = tokio::fs::remove_dir_all(dirs.instance(&id)).await;
+        return Err(e);
+    }
     Ok(inst)
 }
 

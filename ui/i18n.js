@@ -248,4 +248,11 @@ PATTERNS.unshift(
 Object.assign(EN, {
   "Fabric API automatisch in neue Modpacks packen": "Add Fabric API to new modpacks automatically",
   "Bei Fabric kommt Fabric API dazu, bei Quilt QFAPI. Fast alle Mods brauchen das. Forge und NeoForge bringen es selbst mit.": "Fabric gets Fabric API, Quilt gets QFAPI. Almost every mod needs it. Forge and NeoForge include it already.",
+  "Lese Archiv …": "Reading archive…",
+  "Entpacke Dateien": "Extracting files",
+  "Lade Dateien": "Downloading files",
+  "Erkenne Mods …": "Identifying mods…",
+  "Breche ab …": "Cancelling…",
+  "Import abgebrochen": "Import cancelled",
+  "Ein anderer Import läuft bereits": "Another import is already running",
 });

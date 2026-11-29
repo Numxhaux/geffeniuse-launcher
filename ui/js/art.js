@@ -54,16 +54,35 @@ function progressBar() {
   return h("div", { class: "prog" }, h("div", { class: "small dim", "data-prog-text": "" }, "Bereite vor …"),
     h("div", { class: "bar" }, h("i", { "data-prog-bar": "", style: "width:0%" })));
 }
+const PACK_STAGES = new Set(["prepare", "unpack", "unpack-mb", "pack", "identify"]);
+const fmtPackMb = (mb) => mb >= 1024 ? (mb / 1024).toFixed(1).replace(".", LANG === "en" ? "." : ",") + " GB" : mb + " MB";
+function packProgressInfo(p) {
+  if (p.stage === "prepare") return { text: tr("Lese Archiv …"), pct: null };
+  if (p.stage === "identify") return { text: tr("Erkenne Mods …"), pct: null };
+  const pct = p.total ? Math.min(100, Math.round(100 * p.done / p.total)) : 0;
+  if (p.stage === "unpack-mb") return { text: tr("Entpacke Dateien") + " · " + fmtPackMb(p.done) + " / " + fmtPackMb(p.total), pct };
+  if (p.stage === "unpack") return { text: tr("Entpacke Dateien") + " · " + p.done + " / " + p.total, pct };
+  return { text: tr("Lade Dateien") + " · " + p.done + " / " + p.total, pct };
+}
 let progressQueued = false;
 // Progress only patches the bars that are already on screen; it never rebuilds a page.
 function applyProgress() {
   progressQueued = false;
   const p = state.progress;
   if (!p) return;
-  const pct = p.total ? Math.round(100 * p.done / p.total) + "%" : "0%";
+  if (PACK_STAGES.has(p.stage)) {
+    const slot = state.packProg;
+    if (!slot) return;
+    const info = packProgressInfo(p);
+    slot.text.textContent = info.text;
+    slot.pct.textContent = info.pct === null ? "" : info.pct + " %";
+    slot.bar.classList.toggle("indet", info.pct === null);
+    slot.bar.firstChild.style.width = (info.pct === null ? 100 : info.pct) + "%";
+    return;
+  }
+  const pct = p.total ? Math.min(100, Math.round(100 * p.done / p.total)) + "%" : "0%";
   for (const el of document.querySelectorAll("[data-prog-text]")) el.textContent = p.stage + " " + p.done + "/" + p.total;
   for (const el of document.querySelectorAll("[data-prog-bar]")) el.style.width = pct;
-  if (state.installBar) state.installBar.firstChild.style.width = pct;
 }
 function onProgress(p) {
   state.progress = p;

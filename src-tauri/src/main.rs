@@ -24,8 +24,8 @@ struct App {
     logs: std::sync::Mutex<std::collections::HashMap<String, LogBuf>>,
     /// One cancel handle per instance that is preparing or running.
     runs: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Notify>>>,
-    /// Set while a modpack is being installed; notified to abort it.
-    pack_cancel: std::sync::Mutex<Option<std::sync::Arc<tokio::sync::Notify>>>,
+    /// Set while a modpack is being installed; triggered to abort it cleanly.
+    pack_cancel: std::sync::Mutex<Option<core::packs::Cancel>>,
 }
 
 /// Linux desktop identity. The taskbar finds the icon through the window's class, so the app gives
