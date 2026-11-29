@@ -134,7 +134,8 @@ fn check_mc(s: &str) -> Result<()> {
 }
 
 pub fn mod_facets(mc: &str, loader: Loader) -> String {
-    let mut f = vec![vec!["project_type:mod".to_string()], vec![format!("versions:{mc}")]];
+    // Quote the version so Modrinth's Meilisearch backend does not parse "1.20" as float 1.2 or "1.10" as 1.1.
+    let mut f = vec![vec!["project_type:mod".to_string()], vec![format!("versions:\"{mc}\"")]];
     let tags: Vec<String> = loader_tags(loader).iter().map(|t| format!("categories:{t}")).collect();
     if !tags.is_empty() {
         f.push(tags);
@@ -155,7 +156,7 @@ pub fn content_type(kind: &str) -> Option<&'static str> {
 pub async fn search_content(client: &reqwest::Client, query: &str, mc: &str, kind: &str, offset: u32, limit: u32) -> Result<SearchResult> {
     check_mc(mc)?;
     let ty = content_type(kind).context("unknown content type")?;
-    let facets = serde_json::to_string(&[vec![format!("project_type:{ty}")], vec![format!("versions:{mc}")]])?;
+    let facets = serde_json::to_string(&[vec![format!("project_type:{ty}")], vec![format!("versions:\"{mc}\"")]])?;
     let r = client
         .get(format!("{API}/search"))
         .query(&[
@@ -290,9 +291,10 @@ mod tests {
 
     #[test]
     fn facets_per_loader() {
-        assert_eq!(mod_facets("1.21.1", Loader::Neoforge), r#"[["project_type:mod"],["versions:1.21.1"],["categories:neoforge"]]"#);
-        assert_eq!(mod_facets("1.20.1", Loader::Quilt), r#"[["project_type:mod"],["versions:1.20.1"],["categories:quilt","categories:fabric"]]"#);
-        assert_eq!(mod_facets("1.20.1", Loader::Vanilla), r#"[["project_type:mod"],["versions:1.20.1"]]"#);
+        assert_eq!(mod_facets("1.20", Loader::Fabric), r#"[["project_type:mod"],["versions:\"1.20\""],["categories:fabric"]]"#);
+        assert_eq!(mod_facets("1.21.1", Loader::Neoforge), r#"[["project_type:mod"],["versions:\"1.21.1\""],["categories:neoforge"]]"#);
+        assert_eq!(mod_facets("1.20.1", Loader::Quilt), r#"[["project_type:mod"],["versions:\"1.20.1\""],["categories:quilt","categories:fabric"]]"#);
+        assert_eq!(mod_facets("1.20.1", Loader::Vanilla), r#"[["project_type:mod"],["versions:\"1.20.1\""]]"#);
     }
 
     #[test]
