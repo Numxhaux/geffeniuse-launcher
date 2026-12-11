@@ -1,0 +1,14 @@
+name: Translation
+description: Offer or request a language
+labels: [translation, good first issue]
+body:
+  - type: input
+    id: lang
+    attributes: { label: Language, placeholder: "e.g. French (fr)" }
+    validations: { required: true }
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I want to translate it myself (see CONTRIBUTING.md, “Translate the launcher”)

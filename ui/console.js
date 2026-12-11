@@ -19,7 +19,7 @@
   const words = () => {
     for (const [elId, text] of [["copy", "Kopieren"], ["clear", "Leeren"]]) document.getElementById(elId).textContent = typeof tr === "function" ? tr(text) : text;
   };
-  invoke("get_settings").then((s) => { if (typeof LANG !== "undefined") LANG = s.language === "en" ? "en" : "de"; words(); }).catch(words);
+  invoke("get_settings").then(async (s) => { await loadLanguage(s.language); LANG = s.language in LOCALES ? s.language : "de"; words(); }).catch(words);
   invoke("get_log", { id }).then((lines) => { append(lines); log.scrollTop = log.scrollHeight; });
   listen("game-log", (e) => { const [from, lines] = e.payload; if (from === id) append(lines); });
   document.getElementById("clear").onclick = async () => { await invoke("clear_log", { id }); log.textContent = ""; chunks = []; };

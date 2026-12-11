@@ -2,6 +2,9 @@ use crate::paths::Dirs;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// UI languages: "de" is the source, "en" ships as ui/locales/en.js, every other code needs ui/locales/<code>.json.
+pub const LANGUAGES: [&str; 2] = ["de", "en"];
+
 pub const SEASONS: [&str; 10] = ["auto", "off", "halloween", "christmas", "newyear", "spring", "summer", "autumn", "winter", "none"];
 
 /// Everything the user can switch on or off. Defaults are the clean, minimal launcher.
@@ -180,7 +183,7 @@ impl Settings {
         if !SEASONS.contains(&self.season.as_str()) {
             self.season = "auto".into();
         }
-        if !matches!(self.language.as_str(), "de" | "en") {
+        if !LANGUAGES.contains(&self.language.as_str()) {
             self.language = "de".into();
         }
         if self.close_on_launch && self.after_start == "keep" {
@@ -221,7 +224,7 @@ mod tests {
         let old: Settings = serde_json::from_str(r#"{"accent":"grass","halloween":"on"}"#).unwrap();
         let old = old.sanitized();
         assert_eq!((old.color.as_str(), old.season.as_str()), ("auto", "auto"), "files from before the theme rework load with defaults");
-        let bad = Settings { color: "<script>".into(), season: "x".into(), language: "fr".into(), ..Settings::default() }.sanitized();
+        let bad = Settings { color: "<script>".into(), season: "x".into(), language: "xx".into(), ..Settings::default() }.sanitized();
         assert_eq!((bad.color.as_str(), bad.season.as_str(), bad.language.as_str()), ("auto", "auto", "de"));
         for c in ["blue", "green", "red", "gold", "purple"] {
             assert_eq!(Settings { color: c.into(), ..Settings::default() }.sanitized().color, c);
@@ -229,7 +232,28 @@ mod tests {
         for s in SEASONS {
             assert_eq!(Settings { season: s.into(), ..Settings::default() }.sanitized().season, s);
         }
-        assert_eq!(Settings { language: "en".into(), ..Settings::default() }.sanitized().language, "en");
+        for l in LANGUAGES {
+            assert_eq!(Settings { language: l.into(), ..Settings::default() }.sanitized().language, l);
+        }
+    }
+
+    #[test]
+    fn every_ui_locale_is_allowed_and_loaded() {
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui");
+        let mut files: Vec<String> = std::fs::read_dir(ui.join("locales"))
+            .unwrap()
+            .filter_map(|e| e.unwrap().file_name().into_string().ok())
+            .filter_map(|n| n.strip_suffix(".json").map(str::to_owned))
+            .collect();
+        files.push("en".into());
+        files.sort();
+        let mut allowed: Vec<String> = LANGUAGES.iter().filter(|l| **l != "de").map(|l| l.to_string()).collect();
+        allowed.sort();
+        assert_eq!(files, allowed, "ui/locales/*.json (plus en) and settings::LANGUAGES must list the same languages");
+        for page in ["index.html", "console.html"] {
+            let html = std::fs::read_to_string(ui.join(page)).unwrap();
+            assert!(html.contains("src=\"locales/en.js\""), "{page} does not load locales/en.js");
+        }
     }
 
     use super::*;

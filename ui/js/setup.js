@@ -21,7 +21,7 @@ async function renderSetup(first = false) {
   let body;
   if (step === 0) {
     body = [h("h1", null, "Willkommen bei Geffeniuse Launcher"), h("p", { class: "dim" }, "Wähle deine Sprache"),
-      h("div", { class: "langs" }, [["de", "Deutsch"], ["en", "English"]].map(([code, label]) =>
+      h("div", { class: "langs" }, LANGUAGES.map(([code, label]) =>
         h("button", { class: "lang", "aria-pressed": String(s.language === code), onclick: async () => { await saveSettings({ language: code }); renderNav(); renderSetup(); } }, label))),
       h("p", { class: "small dim" }, "Du kannst das später in den Optionen ändern.")];
   } else if (step === 1) {

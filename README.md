@@ -36,6 +36,12 @@ Protocol reference: [Discord RPC](https://github.com/discord/discord-api-docs/bl
 
 Beta. Core features work and are tested, but expect rough edges. Please report bugs.
 
+## Contributing
+
+Help is welcome, especially **translations**: the launcher speaks German and English so far, and adding a language
+is one file, no Rust needed. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[good first issues](https://github.com/deldown/geffeniuse-launcher/labels/good%20first%20issue).
+
 ## Licence
 
 MIT for the launcher's code (`LICENSE`). The licence does not cover the Minecraft name, logos or game material, nor the third-party pictures and logos listed in `THIRD-PARTY-LICENSES.md`, which stay with their owners. Security reports: `SECURITY.md`.

@@ -55,7 +55,7 @@ function progressBar() {
     h("div", { class: "bar" }, h("i", { "data-prog-bar": "", style: "width:0%" })));
 }
 const PACK_STAGES = new Set(["prepare", "unpack", "unpack-mb", "pack", "identify"]);
-const fmtPackMb = (mb) => mb >= 1024 ? (mb / 1024).toFixed(1).replace(".", LANG === "en" ? "." : ",") + " GB" : mb + " MB";
+const fmtPackMb = (mb) => mb >= 1024 ? (mb / 1024).toLocaleString(LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " GB" : mb + " MB";
 function packProgressInfo(p) {
   if (p.stage === "prepare") return { text: tr("Lese Archiv …"), pct: null };
   if (p.stage === "identify") return { text: tr("Erkenne Mods …"), pct: null };

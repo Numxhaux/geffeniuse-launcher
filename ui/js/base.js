@@ -99,7 +99,7 @@ for (const ev of ["dragover", "drop"]) window.addEventListener(ev, (e) => e.prev
 
 function applySettings() {
   const s = state.settings;
-  LANG = s.language === "en" ? "en" : "de";
+  LANG = s.language in LOCALES ? s.language : "de";
   document.documentElement.lang = LANG;
   $("#nav").setAttribute("aria-label", tr("Hauptmenü"));
   document.documentElement.dataset.motion = s.animations ? "on" : "off";
@@ -109,6 +109,7 @@ function applySettings() {
 }
 async function saveSettings(patch) {
   state.settings = await call("save_settings", { settings: { ...state.settings, ...patch } });
+  if ("language" in patch) await loadLanguage(state.settings.language);
   applySettings();
   if ("modules" in patch) renderNav();
 }

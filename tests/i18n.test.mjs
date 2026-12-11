@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
 
 const ctx = vm.createContext({});
-vm.runInContext(readFileSync(new URL("../ui/i18n.js", import.meta.url), "utf8") + "\nLANG = 'en'; this.tr = tr;", ctx);
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+vm.runInContext(read("../ui/i18n.js") + "\n" + read("../ui/locales/en.js") + "\nLANG = 'en'; this.tr = tr; this.LANGUAGES = LANGUAGES; this.EN_PATTERNS = LOCALES.en.patterns.map(([re]) => re);", ctx);
 
 const MUST_TRANSLATE = [
   "Benötigte Mods installieren?",
@@ -63,6 +64,47 @@ test("every German UI sentence has an English translation", () => {
 
 test("numbers and names survive translation", () => {
   assert.equal(ctx.tr("3 Abhängigkeiten · 1 installiert"), "3 dependencies · 1 installed");
+});
+
+test("locale files register themselves and German stays the source language", () => {
+  assert.equal(JSON.stringify(ctx.LANGUAGES.map(([c]) => c).slice(0, 2)), JSON.stringify(["de", "en"]));
+  vm.runInContext("LANG = 'de'; this.de = tr('Start'); LANG = 'xx'; this.xx = tr('Start'); LANG = 'en';", ctx);
+  assert.equal(ctx.de, "Start");
+  assert.equal(ctx.xx, "Start", "an unknown language falls back to the German source");
   assert.equal(ctx.tr("Sodium und 2 benötigte Mods installiert"), "Sodium and 2 required mods installed");
   assert.equal(ctx.tr("Version 0.18.0 ist verfügbar (du hast 0.17.6)."), "Version 0.18.0 is available (you have 0.17.6).");
+});
+
+// Contributed languages are JSON and loaded as data, never executed.
+test("contributed locale files are valid data and listed", () => {
+  const dir = new URL("../ui/locales/", import.meta.url);
+  const files = readdirSync(dir);
+  assert.deepEqual(files.filter((f) => !f.endsWith(".json") && f !== "en.js"), [], "only en.js may be code");
+  const listed = new Set(Array.from(ctx.LANGUAGES, ([c]) => c));
+  for (const file of files.filter((f) => f.endsWith(".json"))) {
+    const code = file.slice(0, -5);
+    assert.ok(/^[a-z]{2}(-[A-Z]{2})?$/.test(code), `${file}: file name must be a language code`);
+    assert.ok(listed.has(code), `${file}: add ["${code}", "<name>"] to LANGUAGES in ui/i18n.js`);
+    const data = JSON.parse(readFileSync(new URL(file, dir), "utf8"));
+    assert.deepEqual(Object.keys(data).sort(), ["patterns", "strings"], `${file}: needs exactly "strings" and "patterns"`);
+    for (const [k, v] of Object.entries(data.strings)) assert.ok(typeof v === "string" && v.length < 2000, `${file}: "${k}" must map to text`);
+    assert.ok(data.patterns && typeof data.patterns === "object" && !Array.isArray(data.patterns), `${file}: patterns must be an object`);
+    const known = new Map(Array.from(ctx.EN_PATTERNS, (re) => [re.source, re]));
+    for (const [src, out] of Object.entries(data.patterns)) {
+      assert.ok(known.has(src), `${file}: unknown pattern ${src}; only the ones from en.js can be translated`);
+      assert.ok(typeof out === "string", `${file}: template for ${src} must be text`);
+      const groups = new RegExp(known.get(src).source + "|").exec("").length - 1;
+      for (const [, i] of out.matchAll(/\$(\d)/g)) assert.ok(Number(i) >= 1 && Number(i) <= groups, `${file}: $${i} has no value in ${src}`);
+    }
+  }
+});
+
+test("contributed templates only use the regular expressions from en.js", () => {
+  vm.runInContext(`addLocale("zz", { "Start": "Inicio", "Leer": "" }, { "^(\\\\d+) Mods aktualisiert$": "$1 mods actualizados", "^(.+)+Z$": "evil", "^Gespeichert: (.+)$": "" });
+    LANG = "zz"; this.a = tr("Start"); this.b = tr("4 Mods aktualisiert"); this.c = tr("Gespeichert: x"); this.d = tr("Leer"); this.n = LOCALES.zz.patterns.length; LANG = "en";`, ctx);
+  assert.equal(ctx.a, "Inicio");
+  assert.equal(ctx.b, "4 mods actualizados");
+  assert.equal(ctx.c, "Gespeichert: x", "an empty template counts as not translated");
+  assert.equal(ctx.d, "Leer", "an empty string counts as not translated");
+  assert.equal(ctx.n, 1, "a pattern that is not in en.js is ignored");
 });

@@ -108,6 +108,7 @@ async function checkUpdate() {
 
 (async () => {
   state.settings = await invoke("get_settings");
+  await loadLanguage(state.settings.language);
   applySettings();
   try { await loadPlayer(); } catch { state.player = null; }
   // A game started before the launcher was closed is still running: show it as such.

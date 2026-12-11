@@ -1,0 +1,19 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes: { label: Launcher version, description: "Options → Updates shows it" }
+    validations: { required: true }
+  - type: dropdown
+    id: os
+    attributes: { label: Operating system, options: [Windows, Linux, macOS, Other] }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "What you did, what you expected, what you saw instead" }
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes: { label: Console output, description: "Optional. Copy the relevant part from the Console tab. Remove your username or paths if you like.", render: text }
